@@ -291,10 +291,11 @@ impl Chart {
         level: Option<f32>,
         waiting: bool,
     ) -> Result<()> {
+        let colors = palette(ui.ctx());
         let size = ui.available_size();
         let (card, _) = ui.allocate_exact_size(size, Sense::hover());
         let p = ui.painter().clone();
-        p.rect_filled(card, 12., PLOT);
+        p.rect_filled(card, 12., colors.plot);
         let overview = mini && card.height() > 312.;
         let chart = Rect::from_min_max(
             card.min + vec2(73., 51.),
@@ -430,7 +431,13 @@ impl Chart {
                 break;
             }
             let v = project_y(y);
-            stroke_line(&p, pos2(chart.left(), v), pos2(chart.right(), v), GRID, 1.);
+            stroke_line(
+                &p,
+                pos2(chart.left(), v),
+                pos2(chart.right(), v),
+                colors.grid,
+                1.,
+            );
             let label = y_axis.tick(y);
             text(
                 &p,
@@ -448,7 +455,13 @@ impl Chart {
             let i = self.view.start + j * self.view.len() / divs;
             let x = chart.left()
                 + chart.width() * ((i - self.view.start) as f32 / self.view.len() as f32);
-            stroke_line(&p, pos2(x, chart.top()), pos2(x, chart.bottom()), GRID, 0.9);
+            stroke_line(
+                &p,
+                pos2(x, chart.top()),
+                pos2(x, chart.bottom()),
+                colors.grid,
+                0.9,
+            );
             let mut center = x;
             let label = self.x_time(t, i);
             let half = label.chars().count() as f32 * 3.55;
@@ -498,7 +511,7 @@ impl Chart {
                     &p,
                     Rect::from_center_size(pos2(chart.right() - 55., y), vec2(108., 20.)),
                     &format!("T {}", current(amp as f64)),
-                    INK,
+                    Color32::from_rgb(22, 39, 63),
                     AMBER,
                 );
             }
@@ -516,7 +529,7 @@ impl Chart {
                 &p,
                 Rect::from_center_size(pos2(x, chart.top()), vec2(22., 18.)),
                 "T",
-                INK,
+                Color32::from_rgb(22, 39, 63),
                 AMBER,
             );
         }
@@ -528,7 +541,7 @@ impl Chart {
             stroke_line(&p, pos2(x, chart.top()), pos2(x, chart.bottom()), SUB, 1.);
             if v.is_finite() {
                 let v = project_y(project(v, log)).clamp(chart.top(), chart.bottom());
-                p.circle(pos2(x, v), 4., WAVE, Stroke::new(1.5f32, PLOT));
+                p.circle(pos2(x, v), 4., WAVE, Stroke::new(1.5f32, colors.plot));
             }
             let anchor = pos2(
                 (x + 13.).min(chart.right() - 164.),

@@ -63,8 +63,14 @@ impl App {
 
 impl Prompt {
     fn draw(&mut self, ctx: &egui::Context) -> Option<bool> {
+        let colors = palette(ctx);
         let (title, primary, color, size) = match self {
-            Self::Power { .. } => ("开启电压输出？", "确认开启", ACCENT, vec2(380., 280.)),
+            Self::Power { .. } => (
+                "开启电压输出？",
+                "确认开启",
+                colors.accent,
+                vec2(380., 280.),
+            ),
             Self::Discard(intent) => (
                 "当前记录尚未保存",
                 match intent {
@@ -72,7 +78,7 @@ impl Prompt {
                     Intent::Open(_) => "继续打开",
                     Intent::Close => "退出",
                 },
-                RED,
+                colors.danger,
                 vec2(
                     380.,
                     if matches!(intent, Intent::Start { .. }) {
@@ -82,7 +88,7 @@ impl Prompt {
                     },
                 ),
             ),
-            Self::Firmware(_) => ("固件包校验通过", "知道了", GREEN, vec2(480., 178.)),
+            Self::Firmware(_) => ("固件包校验通过", "知道了", colors.success, vec2(480., 178.)),
         };
         let screen = ctx.screen_rect();
         let card = Rect::from_center_size(screen.center(), size);
@@ -102,7 +108,7 @@ impl Prompt {
                         .interact_pointer_pos()
                         .is_some_and(|p| !card.contains(p));
                 let p = ui.painter();
-                p.rect_filled(screen, 0., Color32::from_rgba_unmultiplied(6, 18, 37, 110));
+                p.rect_filled(screen, 0., colors.backdrop);
                 let shadow = epaint::Shadow {
                     offset: vec2(0., 12.),
                     blur: 42.,
@@ -110,7 +116,7 @@ impl Prompt {
                     color: Color32::from_black_alpha(63),
                 };
                 p.add(shadow.as_shape(card, 16.));
-                p.rect_filled(card, 16., WHITE);
+                p.rect_filled(card, 16., colors.panel);
                 let at = |x, y| card.min + vec2(x, y);
                 let icon = at(41., 40.);
                 p.circle_filled(icon, 18., color.gamma_multiply(0.1));
@@ -128,14 +134,14 @@ impl Prompt {
                         let panel = Rect::from_min_max(at(24., 76.), at(size.x - 24., 138.));
                         ui.interact(panel, ui.id().with("port_name"), Sense::hover())
                             .on_hover_text(port.as_str());
-                        p.rect_filled(panel, 9., Color32::from_rgb(241, 246, 255));
+                        p.rect_filled(panel, 9., colors.tint);
                         text(
                             p,
                             at(40., 107.),
                             Align2::LEFT_CENTER,
                             port_label(port, 18),
                             bold(15.),
-                            INK,
+                            colors.text,
                         );
                         text(
                             p,
@@ -143,12 +149,12 @@ impl Prompt {
                             Align2::RIGHT_CENTER,
                             format!("{:.3} V", f64::from(*mv) / 1000.),
                             bold(26.),
-                            ACCENT,
+                            colors.accent,
                         );
                         let (note, ink) = if *mv > 5000 {
-                            ("超过 5.0 V，尚未实测，请核对额定电压。", RED)
+                            ("超过 5.0 V，尚未实测，请核对额定电压。", colors.danger)
                         } else {
-                            ("请确认被测设备支持该电压。", MUTED)
+                            ("请确认被测设备支持该电压。", colors.muted)
                         };
                         text(
                             p,
@@ -172,7 +178,7 @@ impl Prompt {
                                 "继续操作将丢弃未保存的波形。"
                             },
                             FontId::proportional(14.),
-                            MUTED,
+                            colors.muted,
                         );
                     }
                     Self::Firmware(note) => {
@@ -190,11 +196,18 @@ impl Prompt {
                             Align2::LEFT_CENTER,
                             note,
                             FontId::proportional(13.),
-                            MUTED,
+                            colors.muted,
                         );
                     }
                 }
-                text(p, at(71., 39.), Align2::LEFT_CENTER, title, bold(19.), INK);
+                text(
+                    p,
+                    at(71., 39.),
+                    Align2::LEFT_CENTER,
+                    title,
+                    bold(19.),
+                    colors.text,
+                );
                 let reminder = match self {
                     Self::Power {
                         skip_for_session, ..
@@ -230,20 +243,24 @@ impl Prompt {
                         &mut widgets.active,
                     ] {
                         w.rounding = Rounding::same(4.);
-                        w.bg_fill = if *skip_for_session { ACCENT } else { WHITE };
+                        w.bg_fill = if *skip_for_session {
+                            colors.accent
+                        } else {
+                            colors.panel
+                        };
                         w.bg_stroke = Stroke::new(
                             1.2_f32,
                             if *skip_for_session || w.expansion > 0. {
-                                ACCENT
+                                colors.accent
                             } else {
                                 SUB
                             },
                         );
-                        w.fg_stroke = Stroke::new(1.8_f32, WHITE);
+                        w.fg_stroke = Stroke::new(1.8_f32, colors.on_solid);
                     }
                     row.checkbox(
                         skip_for_session,
-                        RichText::new("本次不再提示").color(INK).size(14.),
+                        RichText::new("本次不再提示").color(colors.text).size(14.),
                     )
                     .on_hover_cursor(CursorIcon::PointingHand)
                     .on_hover_text(hint);
@@ -260,14 +277,14 @@ impl Prompt {
                     && ui
                         .put(
                             Rect::from_min_size(at(24., y), vec2(w, 40.)),
-                            button("取消", WHITE, INK, LINE),
+                            button("取消", colors.panel, colors.text, colors.line),
                         )
                         .on_hover_cursor(CursorIcon::PointingHand)
                         .clicked();
                 let confirm = ui
                     .put(
                         Rect::from_min_size(at(size.x - 24. - w, y), vec2(w, 40.)),
-                        button(primary, color, WHITE, color),
+                        button(primary, color, colors.on_solid, color),
                     )
                     .on_hover_cursor(CursorIcon::PointingHand)
                     .clicked();

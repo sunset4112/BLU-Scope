@@ -3,12 +3,15 @@ use super::*;
 const PORT_WIDTH: f32 = 130.;
 
 fn selected_port_label(ui: &Ui, port: &str) -> String {
+    let colors = palette(ui.ctx());
     let spacing = ui.spacing();
     let available =
         PORT_WIDTH - 2. * spacing.button_padding.x - spacing.icon_width - spacing.icon_spacing - 2.;
     let font = TextStyle::Button.resolve(ui.style());
     let fits = |text: &String| {
-        let galley = ui.painter().layout_no_wrap(text.clone(), font.clone(), INK);
+        let galley = ui
+            .painter()
+            .layout_no_wrap(text.clone(), font.clone(), colors.text);
         galley.size().x <= available
     };
     if !port.starts_with("/dev/") {
@@ -329,6 +332,7 @@ impl App {
     }
 
     pub(super) fn source_controls(&mut self, ui: &mut Ui) {
+        let colors = palette(ui.ctx());
         let idle = self.idle();
         let connected = self.connected();
         ui.horizontal(|ui| {
@@ -336,14 +340,15 @@ impl App {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if connected {
                     if self.link_errors > 0 {
-                        ui.label(RichText::new("检查连接中").color(RED).size(13.));
+                        ui.label(RichText::new("检查连接中").color(colors.danger).size(13.));
                     } else {
-                        ui.label(RichText::new("已连接").color(GREEN).size(13.));
+                        ui.label(RichText::new("已连接").color(colors.success).size(13.));
                     }
                 } else if ui
                     .add_enabled(
                         idle,
-                        Button::new(RichText::new("刷新设备").color(ACCENT).size(13.)).frame(false),
+                        Button::new(RichText::new("刷新设备").color(colors.accent).size(13.))
+                            .frame(false),
                     )
                     .clicked()
                 {
@@ -395,11 +400,11 @@ impl App {
                 "连接设备"
             };
             let button = Button::new(RichText::new(label).size(13.5).color(if connected {
-                INK
+                colors.text
             } else {
-                ACCENT
+                colors.accent
             }))
-            .fill(if connected { BG } else { PALE })
+            .fill(if connected { colors.field } else { colors.tint })
             .min_size(vec2(85., 32.));
             if ui
                 .add_enabled(idle && self.port.is_some(), button)
@@ -473,6 +478,7 @@ impl App {
     }
 
     pub(super) fn power_controls(&mut self, ui: &mut Ui) {
+        let colors = palette(ui.ctx());
         let active = self.output_mv();
         let adjusting = self.adjusting_from.is_some();
         let confirming = matches!(self.prompt, Some(Prompt::Power { .. }));
@@ -484,27 +490,27 @@ impl App {
             || (adjusting && self.cancel_power.load(Ordering::Acquire));
         let unknown = self.device.as_ref().is_some_and(Device::uncertain);
         let (state, color) = if self.power_job.is_some() && !adjusting {
-            ("正在写入", ACCENT)
+            ("正在写入", colors.accent)
         } else if unknown {
-            ("输出状态未知", RED)
+            ("输出状态未知", colors.danger)
         } else if self.link_errors != 0 {
-            ("检查连接中", RED)
+            ("检查连接中", colors.danger)
         } else if closing {
-            ("正在关闭", RED)
+            ("正在关闭", colors.danger)
         } else if enabling {
-            ("正在开启", ACCENT)
+            ("正在开启", colors.accent)
         } else if confirming {
-            ("等待确认", ACCENT)
+            ("等待确认", colors.accent)
         } else if adjusting || self.pending_mv.is_some() {
-            ("调压中", RED)
+            ("调压中", colors.danger)
         } else if active.is_some() {
-            ("实时调压", RED)
+            ("实时调压", colors.danger)
         } else if self.connected() {
-            ("已请求关闭", GREEN)
+            ("已请求关闭", colors.success)
         } else if self.connecting.is_some() {
-            ("正在连接", MUTED)
+            ("正在连接", colors.muted)
         } else {
-            ("未连接", MUTED)
+            ("未连接", colors.muted)
         };
         ui.horizontal(|ui| {
             heading(ui, "设备供电");
@@ -556,17 +562,19 @@ impl App {
             && !confirming
             && (active.is_some() || enabling || unknown || self.can_enable_output());
         let (label, fill, fg) = match active {
-            _ if confirming => ("等待确认".to_owned(), BG, MUTED),
-            _ if closing => ("正在关闭…".to_owned(), BG, MUTED),
-            _ if enabling => ("取消开启".to_owned(), RED, WHITE),
-            _ if self.power_job.is_some() && !adjusting => ("正在发送指令…".to_owned(), BG, MUTED),
-            _ if unknown => ("重试关闭输出".to_owned(), RED, WHITE),
+            _ if confirming => ("等待确认".to_owned(), colors.field, colors.muted),
+            _ if closing => ("正在关闭…".to_owned(), colors.field, colors.muted),
+            _ if enabling => ("取消开启".to_owned(), colors.danger, colors.on_solid),
+            _ if self.power_job.is_some() && !adjusting => {
+                ("正在发送指令…".to_owned(), colors.field, colors.muted)
+            }
+            _ if unknown => ("重试关闭输出".to_owned(), colors.danger, colors.on_solid),
             Some(mv) => (
                 format!("关闭输出   ·   {:.3} V", f64::from(mv) / 1000.),
-                RED,
-                WHITE,
+                colors.danger,
+                colors.on_solid,
             ),
-            None => ("开启输出".to_owned(), PALE, ACCENT),
+            None => ("开启输出".to_owned(), colors.tint, colors.accent),
         };
         let b = Button::new(RichText::new(label).color(fg).size(14.))
             .fill(fill)

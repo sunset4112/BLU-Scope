@@ -16,7 +16,8 @@ const VERSION_LABEL: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 fn main() {
     let mut args = std::env::args_os().skip(1);
     let first = args.next();
-    let preview = first.as_deref() == Some(std::ffi::OsStr::new("--preview"));
+    let dark_preview = first.as_deref() == Some(std::ffi::OsStr::new("--preview-dark"));
+    let preview = dark_preview || first.as_deref() == Some(std::ffi::OsStr::new("--preview"));
     let picture = preview.then(|| args.next().map(PathBuf::from)).flatten();
     let opening = if preview {
         args.next().map(PathBuf::from)
@@ -34,7 +35,13 @@ fn main() {
     let result = eframe::run_native(
         "BLU Scope",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(&cc.egui_ctx, picture, opening)))),
+        Box::new(move |cc| {
+            let app = app::App::new(&cc.egui_ctx, picture, opening);
+            if dark_preview {
+                ui::apply_theme(&cc.egui_ctx, egui::Theme::Dark);
+            }
+            Ok(Box::new(app))
+        }),
     );
     if let Err(e) = result {
         if preview {

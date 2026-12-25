@@ -60,6 +60,28 @@ fn prefs() -> Option<PathBuf> {
     Some(dir.join("settings.json"))
 }
 
+// Theme changes are saved independently. They must never persist a pending
+// voltage, unsaved calibration edits or session-only confirmations.
+fn read_theme(path: Option<&Path>) -> Theme {
+    match path.and_then(|p| std::fs::read_to_string(p).ok()) {
+        Some(value) if value.trim() == "dark" => Theme::Dark,
+        _ => Theme::Light,
+    }
+}
+
+fn save_theme(path: &Path, theme: Theme) -> Result<()> {
+    use std::io::Write;
+    std::fs::create_dir_all(path.parent().context("无法确定主题目录")?)?;
+    files::atomic(path, |file| {
+        file.write_all(if theme == Theme::Dark {
+            b"dark"
+        } else {
+            b"light"
+        })?;
+        Ok(())
+    })
+}
+
 fn snap(path: &Path, image: &ColorImage) -> Result<()> {
     files::atomic(path, |file| {
         let mut enc = png::Encoder::new(file, image.width() as u32, image.height() as u32);
@@ -79,6 +101,7 @@ fn snap(path: &Path, image: &ColorImage) -> Result<()> {
 
 pub struct App {
     cfg: Settings,
+    theme_path: Option<PathBuf>,
     trace: Arc<Trace>,
     chart: Chart,
     dirty: bool,
@@ -119,21 +142,22 @@ pub struct App {
 }
 impl App {
     pub fn new(ctx: &egui::Context, preview: Option<PathBuf>, opening: Option<PathBuf>) -> Self {
-        style(ctx);
-        let mut cfg = if preview.is_none() {
-            prefs()
-                .and_then(|p| std::fs::read(p).ok())
-                .and_then(|s| serde_json::from_slice::<Settings>(&s).ok())
-                .unwrap_or_default()
-        } else {
-            Settings::default()
-        };
+        let settings_path = if preview.is_none() { prefs() } else { None };
+        let theme_path = settings_path
+            .as_ref()
+            .map(|p| p.with_file_name("theme.txt"));
+        style(ctx, read_theme(theme_path.as_deref()));
+        let mut cfg = settings_path
+            .and_then(|p| std::fs::read(p).ok())
+            .and_then(|s| serde_json::from_slice::<Settings>(&s).ok())
+            .unwrap_or_default();
         cfg.validate();
         let t = Trace::new("等待采集", cfg.sample_rate(), 0.);
         let mut chart = Chart::default();
         chart.reset(t.len());
         let mut app = Self {
             cfg,
+            theme_path,
             trace: Arc::new(t),
             chart,
             dirty: false,
@@ -526,29 +550,48 @@ impl App {
         }
     }
 
-    fn header(&mut self, ctx: &egui::Context) {
+    fn toggle_theme(&mut self, ctx: &egui::Context) {
+        let next = Theme::from_dark_mode(ctx.theme() == Theme::Light);
+        apply_theme(ctx, next);
+        if let Some(path) = &self.theme_path
+            && let Err(err) = save_theme(path, next)
+        {
+            self.fail(format!("主题已切换，无法保存偏好 · {err}"));
+        }
+    }
+
+    fn header(&mut self, ctx: &egui::Context) -> bool {
+        let colors = palette(ctx);
+        let mut toggle = false;
         TopBottomPanel::top("head")
             .exact_height(66.)
             .frame(
                 Frame::none()
-                    .fill(WHITE)
+                    .fill(colors.panel)
                     .inner_margin(Margin::symmetric(21., 0.)),
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
                     let (rect, _) = ui.allocate_exact_size(vec2(34., 34.), Sense::hover());
                     mark(ui.painter(), rect);
-                    ui.label(RichText::new("BLU Scope").font(bold(22.)).color(INK));
+                    ui.label(
+                        RichText::new("BLU Scope")
+                            .font(bold(22.))
+                            .color(colors.text),
+                    );
                     let version = ui.painter().layout_no_wrap(
                         crate::VERSION_LABEL.to_owned(),
                         bold(12.5),
-                        ACCENT,
+                        colors.accent,
                     );
                     let (badge, _) =
                         ui.allocate_exact_size(version.size() + vec2(16., 7.), Sense::hover());
-                    ui.painter().rect_filled(badge, 6., PALE);
-                    ui.painter()
-                        .galley(badge.center() - version.size() * 0.5, version, ACCENT);
+                    ui.painter().rect_filled(badge, 6., colors.tint);
+                    ui.painter().galley(
+                        badge.center() - version.size() * 0.5,
+                        version,
+                        colors.accent,
+                    );
                     ui.add_space(16.);
                     ui.add_enabled_ui(self.idle(), |ui| {
                         for (name, flag) in [("数据记录", false), ("触发示波", true)] {
@@ -560,7 +603,11 @@ impl App {
                                 Align2::CENTER_CENTER,
                                 name,
                                 bold(15.),
-                                if yes || res.hovered() { ACCENT } else { MUTED },
+                                if yes || res.hovered() {
+                                    colors.accent
+                                } else {
+                                    colors.muted
+                                },
                             );
                             if yes {
                                 ui.painter().rect_filled(
@@ -569,7 +616,7 @@ impl App {
                                         vec2(64., 3.),
                                     ),
                                     2.,
-                                    ACCENT,
+                                    colors.accent,
                                 );
                             }
                             if res.on_hover_cursor(CursorIcon::PointingHand).clicked() {
@@ -578,6 +625,7 @@ impl App {
                         }
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        toggle = theme_button(ui).clicked() && self.prompt.is_none();
                         if action(ui, "帮助", false).clicked() {
                             self.guide = true;
                         }
@@ -586,8 +634,8 @@ impl App {
                                 self.idle(),
                                 Button::new("截图")
                                     .min_size(vec2(0., 33.))
-                                    .fill(WHITE)
-                                    .stroke(Stroke::new(1f32, LINE)),
+                                    .fill(colors.panel)
+                                    .stroke(Stroke::new(1f32, colors.line)),
                             )
                             .clicked()
                         {
@@ -624,15 +672,17 @@ impl App {
                     });
                 });
             });
+        toggle
     }
     fn sidebar(&mut self, ctx: &egui::Context) {
+        let colors = palette(ctx);
         let compact = ctx.screen_rect().height() < 765.;
         SidePanel::left("settings")
             .exact_width(265.)
             .resizable(false)
             .frame(
                 Frame::none()
-                    .fill(WHITE)
+                    .fill(colors.panel)
                     .inner_margin(Margin::symmetric(19., if compact { 8. } else { 16. })),
             )
             .show(ctx, |ui| {
@@ -801,6 +851,7 @@ impl App {
     }
 
     fn capture_button(&mut self, ui: &mut Ui) {
+        let colors = palette(ui.ctx());
         let running = self.capture.is_some();
         let (rec_label, bg) = if let Some(c) = &self.capture {
             (
@@ -809,10 +860,10 @@ impl App {
                 } else {
                     "停止采集"
                 },
-                RED,
+                colors.danger,
             )
         } else {
-            ("开始采集", ACCENT)
+            ("开始采集", colors.accent)
         };
         ui.add_space(2.);
         let can_start = self.idle()
@@ -834,8 +885,14 @@ impl App {
         } else {
             res.on_hover_text("请先连接设备")
         };
-        let bg = if !running && !can_start {
-            MUTED
+        let disabled = !running && !can_start;
+        let fg = if disabled {
+            colors.disabled_text
+        } else {
+            colors.on_solid
+        };
+        let bg = if disabled {
+            colors.disabled
         } else if res.hovered() {
             bg.gamma_multiply(0.88)
         } else {
@@ -845,11 +902,11 @@ impl App {
         let at = pos2(r.center().x - 39., r.center().y);
         if running {
             ui.painter()
-                .rect_filled(Rect::from_center_size(at, vec2(9., 9.)), 1.5, WHITE);
+                .rect_filled(Rect::from_center_size(at, vec2(9., 9.)), 1.5, fg);
         } else {
             ui.painter().add(Shape::convex_polygon(
                 vec![at + vec2(-4., -6.), at + vec2(6., 0.), at + vec2(-4., 6.)],
-                WHITE,
+                fg,
                 Stroke::NONE,
             ));
         }
@@ -859,7 +916,7 @@ impl App {
             Align2::CENTER_CENTER,
             rec_label,
             bold(15.),
-            WHITE,
+            fg,
         );
         if (running || can_start) && res.clicked() {
             if let Some(c) = &self.capture {
@@ -891,10 +948,11 @@ impl App {
     }
 
     fn body(&mut self, ctx: &egui::Context) {
+        let colors = palette(ctx);
         CentralPanel::default()
             .frame(
                 Frame::none()
-                    .fill(BG)
+                    .fill(colors.canvas)
                     .inner_margin(Margin::symmetric(22., 16.)),
             )
             .show(ctx, |ui| {
@@ -1005,7 +1063,11 @@ impl App {
                     Align2::LEFT_CENTER,
                     info,
                     FontId::proportional(12.5),
-                    if s.count != s.valid { RED } else { MUTED },
+                    if s.count != s.valid {
+                        colors.danger
+                    } else {
+                        colors.muted
+                    },
                 );
                 let tip = if self.chart.selection.is_some() {
                     format!("有效能量  {:.5} mWh", self.cfg.mwh(ma))
@@ -1018,11 +1080,12 @@ impl App {
                     Align2::RIGHT_CENTER,
                     tip,
                     FontId::proportional(12.5),
-                    MUTED,
+                    colors.muted,
                 );
             });
     }
     fn dialogs(&mut self, ctx: &egui::Context) {
+        let colors = palette(ctx);
         if self.prompt.is_none() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.diagnostics = false;
             self.guide = false;
@@ -1152,6 +1215,7 @@ impl App {
                     ui.set_width(383.);
                     ui.add_space(5.);
                     for (i, (title, body)) in [
+                        ("外观", "点击右上角「深色」或「浅色」，自动记住选择。"),
                         ("连接", "选择端口后点击「连接设备」，输出默认关闭。"),
                         ("供电", "确认开启后，拖动滑块可实时调压。"),
                         ("采集", "采集时可以开关输出，停止采集会保留供电。"),
@@ -1172,7 +1236,7 @@ impl App {
                             ui.separator();
                         }
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(title).color(ACCENT).font(bold(14.)));
+                            ui.label(RichText::new(title).color(colors.accent).font(bold(14.)));
                             ui.add_space(6.);
                             ui.label(body);
                         });
@@ -1203,8 +1267,9 @@ fn voltage_field(ui: &mut Ui, mv: &mut u32) {
 }
 
 fn row(ui: &mut Ui, label: &str, right: impl FnOnce(&mut Ui)) {
+    let colors = palette(ui.ctx());
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).size(13.5).color(INK));
+        ui.label(RichText::new(label).size(13.5).color(colors.text));
         ui.with_layout(Layout::right_to_left(Align::Center), right);
     });
 }
@@ -1216,6 +1281,7 @@ impl eframe::App for App {
 }
 impl App {
     fn show(&mut self, ctx: &egui::Context) {
+        let colors = palette(ctx);
         self.frames += 1;
         self.poll(ctx);
         if ctx.input(|i| i.viewport().close_requested()) {
@@ -1262,22 +1328,22 @@ impl App {
                 })
             });
         }
-        self.header(ctx);
+        let switch_theme = self.header(ctx);
         TopBottomPanel::bottom("status")
             .exact_height(34.)
             .frame(
                 Frame::none()
-                    .fill(WHITE)
+                    .fill(colors.panel)
                     .inner_margin(Margin::symmetric(20., 0.)),
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
                     let color = if self.error {
-                        RED
+                        colors.danger
                     } else if self.capture.is_some() {
-                        GREEN
+                        colors.success
                     } else {
-                        MUTED
+                        colors.muted
                     };
                     let (r, _) = ui.allocate_exact_size(vec2(9., 9.), Sense::hover());
                     ui.painter().circle_filled(r.center(), 3.4, color);
@@ -1287,8 +1353,10 @@ impl App {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui
                             .add(
-                                Button::new(RichText::new("串口诊断").color(ACCENT).size(13.))
-                                    .frame(false),
+                                Button::new(
+                                    RichText::new("串口诊断").color(colors.accent).size(13.),
+                                )
+                                .frame(false),
                             )
                             .clicked()
                         {
@@ -1330,6 +1398,10 @@ impl App {
         self.body(ctx);
         self.dialogs(ctx);
         self.prompt_ui(ctx);
+        // Finish the current frame with one palette. Repaint with the new theme.
+        if switch_theme {
+            self.toggle_theme(ctx);
+        }
         if self.preview {
             ctx.request_repaint();
             if self.frames >= 5 && self.task.is_none() && self.shot.is_some() {

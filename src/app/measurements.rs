@@ -3,6 +3,7 @@ use crate::trace::Stats;
 
 impl App {
     pub(super) fn measurements(&self, ui: &mut Ui, stats: Stats) {
+        let colors = palette(ui.ctx());
         // Only the first readout follows arriving samples. The other five use the
         // visible window or selection, including when a saved file is open.
         let live = self.capture.as_ref().and_then(Capture::live_ua);
@@ -28,7 +29,7 @@ impl App {
         ];
         let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 87.), Sense::hover());
         let p = ui.painter();
-        p.rect(area, 10., WHITE, Stroke::new(1_f32, LINE));
+        p.rect(area, 10., colors.panel, Stroke::new(1_f32, colors.line));
         let slot = area.width() / data.len() as f32;
         let pad = (slot * 0.1).clamp(10., 19.);
         let size = (slot * 0.15).clamp(19., 25.);
@@ -42,7 +43,7 @@ impl App {
                 p.vline(
                     x,
                     area.top() + 17. ..=area.bottom() - 17.,
-                    Stroke::new(1_f32, LINE),
+                    Stroke::new(1_f32, colors.line),
                 );
             }
             let left = x + pad;
@@ -52,10 +53,14 @@ impl App {
                 Align2::LEFT_CENTER,
                 label,
                 FontId::proportional(13.),
-                MUTED,
+                colors.muted,
             );
             if i == 0 && live.is_some() {
-                p.circle_filled(pos2(title.right() + 10., title.center().y), 3.5, GREEN);
+                p.circle_filled(
+                    pos2(title.right() + 10., title.center().y),
+                    3.5,
+                    colors.success,
+                );
             }
 
             let origin = pos2(left, area.top() + 55.);
@@ -64,12 +69,12 @@ impl App {
                 continue;
             };
             let color = if i == 0 || (i == 1 && live.is_none()) {
-                ACCENT
+                colors.accent
             } else {
-                INK
+                colors.text
             };
             // Keep long signed readings and their units inside narrow columns.
-            let suffix = p.layout_no_wrap(unit.into(), unit_font.clone(), MUTED);
+            let suffix = p.layout_no_wrap(unit.into(), unit_font.clone(), colors.muted);
             let room = slot - pad - 12. - suffix.size().x;
             let mut number = p.layout_no_wrap(value.clone(), bold(size), color);
             if number.size().x > room {
@@ -78,7 +83,7 @@ impl App {
             }
             let unit_at = origin + vec2(number.size().x + 5., 3. - suffix.size().y * 0.5);
             p.galley(origin - vec2(0., number.size().y * 0.5), number, color);
-            p.galley(unit_at, suffix, MUTED);
+            p.galley(unit_at, suffix, colors.muted);
         }
     }
 }

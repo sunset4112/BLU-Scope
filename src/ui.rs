@@ -1,19 +1,13 @@
 use eframe::egui::*;
-pub const BG: Color32 = Color32::from_rgb(240, 244, 248);
-pub const INK: Color32 = Color32::from_rgb(22, 39, 63);
-pub const MUTED: Color32 = Color32::from_rgb(88, 108, 131);
-pub const LINE: Color32 = Color32::from_rgb(217, 226, 235);
-pub const ACCENT: Color32 = Color32::from_rgb(32, 91, 212);
-pub const PALE: Color32 = Color32::from_rgb(231, 240, 255);
-pub const RED: Color32 = Color32::from_rgb(182, 47, 58);
-pub const GREEN: Color32 = Color32::from_rgb(8, 126, 104);
-pub const PLOT: Color32 = Color32::from_rgb(14, 28, 46);
+mod theme;
+use theme::{BRAND, colors_for};
+pub use theme::{apply_theme, palette, theme_button};
+
 pub const WAVE: Color32 = Color32::from_rgb(65, 231, 196);
 pub const AMBER: Color32 = Color32::from_rgb(255, 191, 87);
 pub const SUB: Color32 = Color32::from_rgb(150, 173, 198);
-pub const GRID: Color32 = Color32::from_rgb(43, 63, 84);
 pub const WHITE: Color32 = Color32::WHITE;
-pub fn style(ctx: &Context) {
+pub fn style(ctx: &Context, initial: Theme) {
     let mut fonts = FontDefinitions::default();
     #[cfg(windows)]
     {
@@ -71,10 +65,14 @@ pub fn style(ctx: &Context) {
         .or_default()
         .extend(fallback);
     ctx.set_fonts(fonts);
-    let mut style = Style {
-        visuals: Visuals::light(),
-        ..Default::default()
-    };
+    for theme in [Theme::Light, Theme::Dark] {
+        ctx.set_style_of(theme, themed_style(theme));
+    }
+    apply_theme(ctx, initial);
+}
+fn themed_style(theme: Theme) -> Style {
+    let colors = colors_for(theme);
+    let mut style = theme.default_style();
     style
         .text_styles
         .insert(TextStyle::Body, FontId::proportional(14.));
@@ -92,23 +90,23 @@ pub fn style(ctx: &Context) {
     style.spacing.combo_height = 260.;
     style.visuals.widgets.inactive.rounding = Rounding::same(5.);
     style.spacing.slider_width = 145.;
-    style.visuals.panel_fill = WHITE;
-    style.visuals.window_fill = WHITE;
+    style.visuals.panel_fill = colors.panel;
+    style.visuals.window_fill = colors.panel;
     style.visuals.window_highlight_topmost = false;
-    style.visuals.window_stroke = Stroke::new(1f32, LINE);
-    style.visuals.extreme_bg_color = BG;
-    style.visuals.selection.bg_fill = ACCENT;
-    style.visuals.selection.stroke = Stroke::new(1f32, WHITE);
-    style.visuals.widgets.noninteractive.fg_stroke.color = INK;
-    style.visuals.widgets.noninteractive.bg_stroke.color = LINE;
-    style.visuals.widgets.inactive.fg_stroke.color = INK;
-    style.visuals.widgets.inactive.weak_bg_fill = BG;
-    style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(216, 227, 238);
-    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1f32, LINE);
-    style.visuals.widgets.hovered.weak_bg_fill = PALE;
-    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1f32, ACCENT);
-    style.visuals.widgets.active.weak_bg_fill = PALE;
-    style.visuals.hyperlink_color = ACCENT;
+    style.visuals.window_stroke = Stroke::new(1f32, colors.line);
+    style.visuals.extreme_bg_color = colors.field;
+    style.visuals.selection.bg_fill = colors.accent;
+    style.visuals.selection.stroke = Stroke::new(1f32, colors.on_solid);
+    style.visuals.widgets.noninteractive.fg_stroke.color = colors.text;
+    style.visuals.widgets.noninteractive.bg_stroke.color = colors.line;
+    style.visuals.widgets.inactive.fg_stroke.color = colors.text;
+    style.visuals.widgets.inactive.weak_bg_fill = colors.field;
+    style.visuals.widgets.inactive.bg_fill = colors.track;
+    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1f32, colors.line);
+    style.visuals.widgets.hovered.weak_bg_fill = colors.tint;
+    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1f32, colors.accent);
+    style.visuals.widgets.active.weak_bg_fill = colors.tint;
+    style.visuals.hyperlink_color = colors.accent;
     style.spacing.window_margin = Margin::symmetric(20., 16.);
     style.visuals.window_rounding = Rounding::same(14.);
     style.visuals.window_shadow = epaint::Shadow {
@@ -117,8 +115,27 @@ pub fn style(ctx: &Context) {
         spread: 1.,
         color: Color32::from_black_alpha(38),
     };
-    ctx.set_theme(Theme::Light);
-    ctx.set_style_of(Theme::Light, style);
+    if theme == Theme::Dark {
+        let v = &mut style.visuals;
+        v.faint_bg_color = colors.field;
+        v.code_bg_color = colors.field;
+        v.warn_fg_color = AMBER;
+        v.error_fg_color = colors.danger;
+        v.window_shadow.color = Color32::from_black_alpha(105);
+        v.widgets.noninteractive.bg_fill = colors.panel;
+        v.widgets.noninteractive.weak_bg_fill = colors.panel;
+        for w in [
+            &mut v.widgets.hovered,
+            &mut v.widgets.active,
+            &mut v.widgets.open,
+        ] {
+            w.bg_fill = colors.track;
+            w.weak_bg_fill = colors.tint;
+            w.fg_stroke.color = colors.text;
+            w.bg_stroke = Stroke::new(1_f32, colors.accent);
+        }
+    }
+    style
 }
 pub fn bold(s: f32) -> FontId {
     FontId::new(s, FontFamily::Name("Heading".into()))
@@ -134,26 +151,33 @@ pub fn text(
     p.text(xy, anchor, s, font, color)
 }
 pub fn heading(ui: &mut Ui, label: &str) {
-    ui.label(RichText::new(label).font(bold(15.)).color(INK));
+    let colors = palette(ui.ctx());
+    ui.label(RichText::new(label).font(bold(15.)).color(colors.text));
 }
 pub fn small(ui: &mut Ui, label: impl Into<String>) -> Response {
-    ui.label(RichText::new(label).size(12.5).color(MUTED))
+    let colors = palette(ui.ctx());
+    ui.label(RichText::new(label).size(12.5).color(colors.muted))
 }
 pub fn action(ui: &mut Ui, label: &str, primary: bool) -> Response {
-    let color = if primary { ACCENT } else { INK };
+    let colors = palette(ui.ctx());
+    let color = if primary { colors.accent } else { colors.text };
     ui.add(
         Button::new(RichText::new(label).color(color).size(14.))
             .min_size(vec2(0., 33.))
             .rounding(6.)
-            .stroke(Stroke::new(1f32, if primary { PALE } else { LINE }))
-            .fill(if primary { PALE } else { WHITE }),
+            .stroke(Stroke::new(
+                1f32,
+                if primary { colors.tint } else { colors.line },
+            ))
+            .fill(if primary { colors.tint } else { colors.panel }),
     )
 }
 pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
+    let colors = palette(ui.ctx());
     let (r, resp) = ui.allocate_exact_size(
         vec2(
             ui.fonts(|f| {
-                f.layout_no_wrap(label.into(), FontId::proportional(13.), INK)
+                f.layout_no_wrap(label.into(), FontId::proportional(13.), colors.text)
                     .size()
                     .x
             }) + 21.,
@@ -165,11 +189,11 @@ pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
         r,
         6.,
         if selected {
-            PALE
+            colors.tint
         } else if resp.hovered() {
-            BG
+            colors.field
         } else {
-            WHITE
+            colors.panel
         },
     );
     text(
@@ -178,7 +202,11 @@ pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
         Align2::CENTER_CENTER,
         label,
         FontId::proportional(13.),
-        if selected { ACCENT } else { MUTED },
+        if selected {
+            colors.accent
+        } else {
+            colors.muted
+        },
     );
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
@@ -264,7 +292,7 @@ pub fn abbrev(x: &str, n: usize) -> String {
     }
 }
 pub fn mark(p: &Painter, r: Rect) {
-    p.rect_filled(r, 8., ACCENT);
+    p.rect_filled(r, 8., BRAND);
     let w = r.width();
     let h = r.height();
     p.add(Shape::line(
@@ -294,7 +322,7 @@ pub fn icon() -> IconData {
             if dx.max(0.).hypot(dy.max(0.)) > 0.19 {
                 continue;
             }
-            let mut color = ACCENT;
+            let mut color = BRAND;
             for edge in [
                 (0.12, 0.57),
                 (0.31, 0.57),

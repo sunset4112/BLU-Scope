@@ -1248,3 +1248,97 @@ fn long_serial_paths_keep_connection_controls_within_the_sidebar() {
         assert_eq!(t.app.port.as_deref(), Some(port));
     }
 }
+
+#[test]
+fn theme_switch_fits_both_sizes_and_preserves_the_trace() {
+    let mut t = FrameTest::new();
+    let mut trace = Trace::new("record", 1_000, 0.);
+    trace.append(&[2.; 512]).unwrap();
+    t.app.set_trace(trace, true);
+    t.app.chart.selection = Some(10..120);
+    let original = Arc::clone(&t.app.trace);
+    let original_view = t.app.chart.view.clone();
+    for size in [vec2(1000., 650.), vec2(1280., 824.)] {
+        t.size = size;
+        for (label, theme) in [("深色", Theme::Dark), ("浅色", Theme::Light)] {
+            let button = t.find_label(label);
+            let help = t.find_label("帮助");
+            let files = t.find_label("打开文件");
+            let scope = t.find_label("触发示波");
+            assert!(help.x + 50. < button.x && button.x < size.x - 28.);
+            assert!((help.y - button.y).abs() < 4. && scope.x + 90. < files.x);
+            t.click(button.x, button.y);
+            assert_eq!(t.ctx.theme(), theme);
+            let colors = palette(&t.ctx);
+            assert_eq!(t.ctx.style().visuals.panel_fill, colors.panel);
+            assert_eq!(t.ctx.style().visuals.dark_mode, theme == Theme::Dark);
+            let frame = t.paint(vec![]);
+            for fill in [colors.panel, colors.canvas, colors.plot] {
+                assert!(
+                    frame.shapes.iter().any(|s| matches!(
+                        &s.shape, Shape::Rect(r) if r.fill == fill && r.rect.width() > 200.
+                    )),
+                    "missing {fill:?} in {theme:?}"
+                );
+            }
+            assert!(Arc::ptr_eq(&original, &t.app.trace) && t.app.dirty);
+            assert_eq!(t.app.chart.view, original_view);
+            assert_eq!(t.app.chart.selection, Some(10..120));
+        }
+    }
+}
+
+#[test]
+fn theme_storage_is_independent_from_voltage_and_confirmation_settings() -> Result<()> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("theme.txt");
+    let settings = folder.path().join("settings.json");
+    let saved = br#"{"output_mv":3000}"#;
+    std::fs::write(&settings, saved)?;
+    assert_eq!(read_theme(Some(&path)), Theme::Light);
+    let mut t = FrameTest::new();
+    assert!(t.app.theme_path.is_none());
+    t.app.theme_path = Some(path.clone());
+    t.app.cfg.output_mv = 5100;
+    t.app.skip_power_for = Some("FAKE".into());
+    t.app.skip_restart_prompt = true;
+    for (label, theme) in [("深色", Theme::Dark), ("浅色", Theme::Light)] {
+        t.click_label(label);
+        assert_eq!(read_theme(Some(&path)), theme);
+        assert_eq!(std::fs::read(&settings)?, saved);
+        assert_eq!(t.app.cfg.output_mv, 5100);
+        assert!(t.app.skip_restart_prompt);
+        assert_eq!(t.app.skip_power_for.as_deref(), Some("FAKE"));
+    }
+    std::fs::write(&path, "unknown")?;
+    assert_eq!(read_theme(Some(&path)), Theme::Light);
+    Ok(())
+}
+
+#[test]
+fn switching_theme_during_live_power_and_capture_never_writes_to_the_port() {
+    let mut t = FrameTest::new();
+    let (device, log) = device::tests::connected();
+    t.app.set_ports(vec!["FAKE".into()]);
+    t.app.device = Some(device);
+    t.click_label("深色");
+    t.click_label("开启输出");
+    t.find_label("开启电压输出");
+    t.click_label("确认开启");
+    t.wait_until(|app| app.output_mv() == Some(3300));
+    t.click_label("开始采集");
+    t.wait_until(|app| app.trace.len() > 20);
+    let before = t.app.trace.len();
+    let sent = log.lock().unwrap().clone();
+    for label in ["浅色", "深色"] {
+        t.click_label(label);
+        assert!(t.app.capture.is_some());
+        assert_eq!(t.app.output_mv(), Some(3300));
+    }
+    t.wait_until(|app| app.trace.len() > before);
+    assert_eq!(*log.lock().unwrap(), sent);
+    t.click_label("关闭输出");
+    t.wait_until(|app| app.output_mv().is_none());
+    t.click_label("停止采集");
+    t.wait_until(|app| app.idle());
+}

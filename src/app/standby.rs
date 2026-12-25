@@ -2,6 +2,7 @@ use super::*;
 
 impl App {
     pub(super) fn trace_title(&self, ui: &mut Ui) {
+        let colors = palette(ui.ctx());
         let t = &self.trace;
         let empty = t.len() == 0;
         let live = self.capture.is_some();
@@ -20,9 +21,9 @@ impl App {
         let width = if tag.chars().count() > 2 { 63. } else { 48. };
         let (r, _) = ui.allocate_exact_size(vec2(width, 24.), Sense::hover());
         let (bg, fg) = if live {
-            (Color32::from_rgb(213, 246, 234), GREEN)
+            (colors.success_bg, colors.success)
         } else {
-            (PALE, ACCENT)
+            (colors.tint, colors.accent)
         };
         ui.painter().rect_filled(r, 5., bg);
         text(
@@ -34,7 +35,7 @@ impl App {
             fg,
         );
         let label = abbrev(title, if ui.available_width() > 800. { 33 } else { 20 });
-        let heading = ui.label(RichText::new(label).font(bold(18.)).color(INK));
+        let heading = ui.label(RichText::new(label).font(bold(18.)).color(colors.text));
         if !empty {
             heading.on_hover_text(format!("{}\n{}", t.label, t.note));
         }
@@ -57,7 +58,7 @@ impl App {
                     t.len()
                 )
             };
-            ui.label(RichText::new(info).size(13.).color(MUTED));
+            ui.label(RichText::new(info).size(13.).color(colors.muted));
         });
     }
 
@@ -95,15 +96,16 @@ impl App {
     }
 
     pub(super) fn standby(&self, ui: &mut Ui) {
+        let colors = palette(ui.ctx());
         let (r, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
         let p = ui.painter();
         let center = r.center();
-        p.rect_filled(r, 12., PLOT);
+        p.rect_filled(r, 12., colors.plot);
         // Faint graticule only. No axis values or trace until there are samples.
         let step = 48.;
         let nx = (r.width() / (2. * step)) as i32;
         let ny = (r.height() / (2. * step)) as i32;
-        let grid = Stroke::new(1_f32, Color32::from_rgb(26, 44, 65));
+        let grid = Stroke::new(1_f32, colors.standby_grid);
         for col in -nx..=nx {
             let x = center.x + step * col as f32;
             if x < r.left() + 10. || x > r.right() - 10. {
@@ -124,7 +126,7 @@ impl App {
         }
         // Soften the grid behind the status message.
         let mut mesh = Mesh::default();
-        mesh.colored_vertex(center, PLOT);
+        mesh.colored_vertex(center, colors.plot);
         let radius = vec2(
             320_f32.min(r.width() * 0.48),
             230_f32.min(r.height() * 0.48),
