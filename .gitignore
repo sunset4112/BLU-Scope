@@ -1,0 +1,14 @@
+/target/
+/dist/
+*.exe
+*.app/
+*.log
+*.raw
+*.blu2
+*.csv
+*.blufw
+settings.json
+.env
+.env.*
+.DS_Store
+Thumbs.db
