@@ -1,4 +1,4 @@
-BLU Scope v0.2.1   ·   macOS 11 或更新版本
+BLU Scope v0.2.2   ·   macOS 11 或更新版本
 适用于 Apple 芯片与 Intel Mac
 
 安装

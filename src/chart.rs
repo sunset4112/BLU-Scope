@@ -131,6 +131,7 @@ fn paint_wave(
     log: bool,
     mini: bool,
 ) {
+    let colors = palette(p.ctx());
     let p = p.with_clip_rect(p.clip_rect().intersect(rect));
     let project_y = |x: f32| {
         rect.bottom()
@@ -141,12 +142,12 @@ fn paint_wave(
     let mut poly = vec![];
     let mut mesh = Mesh::default();
     let line = if mini {
-        Color32::from_rgb(86, 166, 173)
+        colors.overview_wave
     } else {
-        WAVE
+        colors.wave
     };
-    let top = Color32::from_rgba_unmultiplied(34, 222, 188, if mini { 12 } else { 36 });
-    let low = Color32::from_rgba_unmultiplied(34, 222, 188, 3);
+    let top = colors.wave.gamma_multiply(if mini { 0.05 } else { 0.14 });
+    let low = colors.wave.gamma_multiply(0.012);
     for b in bins {
         if b.s.valid == 0 {
             last = None;
@@ -191,7 +192,7 @@ fn paint_wave(
                 &p,
                 pos2(x, rect.bottom() - 5.),
                 pos2(x, rect.bottom()),
-                AMBER,
+                colors.marker,
                 1.2,
             );
         }
@@ -295,7 +296,7 @@ impl Chart {
         let size = ui.available_size();
         let (card, _) = ui.allocate_exact_size(size, Sense::hover());
         let p = ui.painter().clone();
-        p.rect_filled(card, 12., colors.plot);
+        p.rect(card, 12., colors.plot, Stroke::new(1_f32, colors.line));
         let overview = mini && card.height() > 312.;
         let chart = Rect::from_min_max(
             card.min + vec2(73., 51.),
@@ -316,7 +317,7 @@ impl Chart {
                     "等待采样数据…"
                 },
                 FontId::proportional(18.),
-                WAVE,
+                colors.wave,
             );
             return Ok(());
         }
@@ -381,14 +382,14 @@ impl Chart {
         let (lo, hi) = (y_axis.lo, y_axis.hi);
         let unit = if log { "对数" } else { y_axis.unit };
         let title = card.min + vec2(21., 24.);
-        stroke_line(&p, title, title + vec2(16., 0.), WAVE, 2.6);
+        stroke_line(&p, title, title + vec2(16., 0.), colors.wave, 2.6);
         text(
             &p,
             title + vec2(24., 0.),
             Align2::LEFT_CENTER,
             format!("电流  /  {unit}"),
             FontId::proportional(14.),
-            WHITE,
+            colors.text,
         );
         let status = if waiting {
             "等待触发".into()
@@ -408,9 +409,9 @@ impl Chart {
             status,
             FontId::proportional(13.),
             if waiting || self.selection.is_some() {
-                AMBER
+                colors.marker
             } else {
-                SUB
+                colors.muted
             },
         );
         let project_y = |v: f64| chart.bottom() - ((v - lo) / (hi - lo)) as f32 * chart.height();
@@ -445,7 +446,7 @@ impl Chart {
                 Align2::RIGHT_CENTER,
                 label,
                 FontId::monospace(12.5),
-                SUB,
+                colors.muted,
             );
         }
         let divs = ((chart.width() / if self.absolute { 161. } else { 106. }) as usize)
@@ -472,7 +473,7 @@ impl Chart {
                 Align2::CENTER_CENTER,
                 label,
                 FontId::monospace(12.),
-                SUB,
+                colors.muted,
             );
         }
         let to_x = |i: usize| {
@@ -490,10 +491,16 @@ impl Chart {
             p.rect_filled(
                 Rect::from_x_y_ranges(left..=right, chart.y_range()),
                 0.,
-                Color32::from_rgba_unmultiplied(255, 192, 102, 32),
+                AMBER.gamma_multiply(0.20),
             );
             for x in [left, right] {
-                stroke_line(&p, pos2(x, chart.top()), pos2(x, chart.bottom()), AMBER, 1.);
+                stroke_line(
+                    &p,
+                    pos2(x, chart.top()),
+                    pos2(x, chart.bottom()),
+                    colors.marker,
+                    1.,
+                );
             }
         }
         self.wave
@@ -504,15 +511,15 @@ impl Chart {
             if chart.y_range().contains(y) {
                 let mut x = chart.left();
                 while x < chart.right() {
-                    stroke_line(&p, pos2(x, y), pos2(x + 5., y), AMBER, 1.);
+                    stroke_line(&p, pos2(x, y), pos2(x + 5., y), colors.marker, 1.);
                     x += 10.;
                 }
                 tag(
                     &p,
                     Rect::from_center_size(pos2(chart.right() - 55., y), vec2(108., 20.)),
                     &format!("T {}", current(amp as f64)),
-                    Color32::from_rgb(22, 39, 63),
-                    AMBER,
+                    colors.on_solid,
+                    colors.marker,
                 );
             }
         }
@@ -522,15 +529,15 @@ impl Chart {
                 &p,
                 pos2(x, chart.top()),
                 pos2(x, chart.bottom()),
-                AMBER,
+                colors.marker,
                 1.3,
             );
             tag(
                 &p,
                 Rect::from_center_size(pos2(x, chart.top()), vec2(22., 18.)),
                 "T",
-                Color32::from_rgb(22, 39, 63),
-                AMBER,
+                colors.on_solid,
+                colors.marker,
             );
         }
         if let Some(mouse) = hover {
@@ -538,19 +545,31 @@ impl Chart {
                 .min(self.view.end - 1);
             let x = to_x(k);
             let v = t.at(k)? as f64;
-            stroke_line(&p, pos2(x, chart.top()), pos2(x, chart.bottom()), SUB, 1.);
+            stroke_line(
+                &p,
+                pos2(x, chart.top()),
+                pos2(x, chart.bottom()),
+                colors.muted,
+                1.,
+            );
             if v.is_finite() {
                 let v = project_y(project(v, log)).clamp(chart.top(), chart.bottom());
-                p.circle(pos2(x, v), 4., WAVE, Stroke::new(1.5f32, colors.plot));
+                p.circle(
+                    pos2(x, v),
+                    4.,
+                    colors.wave,
+                    Stroke::new(1.5f32, colors.plot),
+                );
             }
             let anchor = pos2(
                 (x + 13.).min(chart.right() - 164.),
                 (mouse.y - 61.).max(chart.top() + 3.),
             );
-            p.rect_filled(
+            p.rect(
                 Rect::from_min_size(anchor, vec2(164., 53.)),
                 7.,
-                Color32::from_rgb(38, 57, 80),
+                colors.panel,
+                Stroke::new(1_f32, colors.track),
             );
             text(
                 &p,
@@ -558,7 +577,7 @@ impl Chart {
                 Align2::LEFT_CENTER,
                 self.x_time(t, k),
                 FontId::monospace(12.),
-                WHITE,
+                colors.text,
             );
             text(
                 &p,
@@ -570,7 +589,7 @@ impl Chart {
                     "缺失样本".into()
                 },
                 bold(15.),
-                WAVE,
+                colors.wave,
             );
         }
         if overview {
@@ -584,9 +603,9 @@ impl Chart {
                 Align2::RIGHT_CENTER,
                 "总览",
                 FontId::proportional(12.),
-                SUB,
+                colors.muted,
             );
-            p.rect_filled(m, 4., Color32::from_rgb(24, 44, 64));
+            p.rect_filled(m, 4., colors.field);
             self.mini.update(t, t.full(), m.width())?;
             paint_wave(
                 &p,
@@ -603,14 +622,14 @@ impl Chart {
             p.rect(
                 thumb,
                 4.,
-                Color32::from_rgba_unmultiplied(68, 219, 201, 14),
-                Stroke::new(1.1f32, Color32::from_rgb(70, 171, 172)),
+                colors.wave.gamma_multiply(0.055),
+                Stroke::new(1.1f32, colors.overview_wave),
             );
             for x in [thumb.left(), thumb.right()] {
                 p.rect_filled(
                     Rect::from_center_size(pos2(x, m.center().y), vec2(4., 18.)),
                     2.,
-                    WAVE,
+                    colors.wave,
                 );
             }
             let res = ui

@@ -3,7 +3,6 @@ mod theme;
 use theme::{BRAND, colors_for};
 pub use theme::{apply_theme, palette, theme_button};
 
-pub const WAVE: Color32 = Color32::from_rgb(65, 231, 196);
 pub const AMBER: Color32 = Color32::from_rgb(255, 191, 87);
 pub const SUB: Color32 = Color32::from_rgb(150, 173, 198);
 pub const WHITE: Color32 = Color32::WHITE;

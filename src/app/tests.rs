@@ -1342,3 +1342,122 @@ fn switching_theme_during_live_power_and_capture_never_writes_to_the_port() {
     t.click_label("停止采集");
     t.wait_until(|app| app.idle());
 }
+
+impl FrameTest {
+    fn wait_for_label(&mut self, label: &str) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            let output = self.paint(vec![]);
+            if output
+                .shapes
+                .iter()
+                .any(|s| matches!(&s.shape, Shape::Text(txt) if txt.galley.text() == label))
+            {
+                return;
+            }
+            thread::sleep(Duration::from_millis(6));
+        }
+        panic!("expected label {label}");
+    }
+}
+
+#[test]
+fn update_check_can_retry_and_only_opens_github_on_request() {
+    use std::sync::atomic::AtomicUsize;
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    let mut t = FrameTest::new();
+    t.app.updates = updates::Updates::new(|| {
+        if CALLS.fetch_add(1, Ordering::SeqCst) == 0 {
+            Err(updates::CheckError::Network)
+        } else {
+            Ok(semver::Version::parse(env!("CARGO_PKG_VERSION")).unwrap())
+        }
+    });
+    t.frame(vec![]);
+    assert!(!t.app.updates.open);
+    assert_eq!(CALLS.load(Ordering::SeqCst), 0);
+    t.click_label(crate::VERSION_LABEL);
+    t.wait_for_label("暂时无法连接 GitHub");
+    t.click_label("重试");
+    t.wait_for_label("已是最新版本");
+    assert_eq!(CALLS.load(Ordering::SeqCst), 2);
+    assert!(t.paint(vec![]).platform_output.open_url.is_none());
+    let link = t.find_label("查看 GitHub 发布页");
+    t.frame(vec![E::PointerMoved(link)]);
+    t.button(link, true);
+    let output = t.paint(vec![E::PointerButton {
+        pos: link,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    assert_eq!(
+        output.platform_output.open_url.unwrap().url,
+        "https://github.com/sunset4112/BLU-Scope/releases/latest"
+    );
+    t.frame(vec![E::Key {
+        key: Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    assert!(!t.app.updates.open);
+}
+
+#[test]
+fn checking_a_newer_release_during_capture_preserves_sampling_and_output() {
+    let mut t = FrameTest::new();
+    t.size = vec2(1000., 650.);
+    t.app.updates = updates::Updates::new(|| Ok(semver::Version::new(9, 10, 0)));
+    let (device, log) = device::tests::connected();
+    t.app.set_ports(vec!["FAKE".into()]);
+    t.app.device = Some(device);
+    t.click_label("开启输出");
+    t.click_label("确认开启");
+    t.wait_until(|app| app.output_mv() == Some(3300));
+    t.click_label("开始采集");
+    t.wait_until(|app| app.trace.len() > 20);
+    let before = t.app.trace.len();
+    let sent = log.lock().unwrap().clone();
+    t.click_label(crate::VERSION_LABEL);
+    t.wait_for_label("发现新版本");
+    t.wait_until(|app| app.trace.len() > before);
+    assert!(t.app.capture.is_some());
+    assert_eq!(t.app.output_mv(), Some(3300));
+    assert_eq!(*log.lock().unwrap(), sent);
+    t.click_label("关闭输出");
+    t.wait_until(|app| app.output_mv().is_none());
+    t.click_label("停止采集");
+    t.wait_until(|app| app.idle());
+}
+
+#[test]
+fn standby_and_active_waveform_follow_the_selected_theme() {
+    let mut t = FrameTest::new();
+    for active in [false, true] {
+        if active {
+            let mut trace = Trace::new("record", 1_000, 0.);
+            trace.append(&[1., 3., 2., 5.]).unwrap();
+            t.app.set_trace(trace, false);
+        }
+        for theme in [Theme::Light, Theme::Dark] {
+            apply_theme(&t.ctx, theme);
+            let p = palette(&t.ctx);
+            let light = theme == Theme::Light;
+            assert_eq!(
+                p.plot.r() > 225 && p.plot.g() > 225 && p.plot.b() > 225,
+                light
+            );
+            assert_eq!(p.field.g() > 200, light);
+            for color in [p.wave, p.marker, p.muted, p.text, p.overview_wave] {
+                assert!(p.plot.g().abs_diff(color.g()) > 85);
+            }
+            let frame = t.paint(vec![]);
+            assert!(frame.shapes.iter().any(|s| matches!(
+                &s.shape, Shape::Rect(r) if r.rect.width() > 600. && r.rect.height() > 300.
+                    && r.fill == p.plot
+            )));
+        }
+    }
+}

@@ -1,24 +1,30 @@
-# BLU Scope v0.2.1
+# BLU Scope v0.2.2
 
 BLU Scope 用于查看 BLU 设备的实时电流波形、记录长时间采样并分析功耗。支持数据记录和触发示波，也可以离线打开 BLU2、CSV、RAW 文件。
 
-| 平台 | 下载 v0.2.1 |
+[下载最新正式版](https://github.com/sunset4112/BLU-Scope/releases/latest) · [历史版本与 SHA-256 校验值](https://github.com/sunset4112/BLU-Scope/releases) · [第三方许可](THIRD_PARTY_NOTICES.txt)
+
+| 平台 | 选择的文件 |
 | --- | --- |
-| Windows x64 | [单文件 EXE](https://github.com/sunset4112/BLU-Scope/releases/download/v0.2.1/BLU-Scope-0.2.1.exe) |
-| Linux x86_64 | [TAR.GZ](https://github.com/sunset4112/BLU-Scope/releases/download/v0.2.1/BLU-Scope-0.2.1-linux-x86_64.tar.gz) |
-| macOS 11 及以上 | [通用版 DMG，支持 Apple 芯片和 Intel](https://github.com/sunset4112/BLU-Scope/releases/download/v0.2.1/BLU-Scope-0.2.1-macOS-Universal.dmg) |
+| Windows x64 | 单文件 EXE |
+| Linux x86_64 | TAR.GZ 压缩包 |
+| macOS 11 及以上 | Universal DMG，支持 Apple 芯片和 Intel |
+
+## 检查更新
+
+点击左上角 **BLU Scope** 旁的版本号，查看当前版本和 GitHub 上的最新正式版。发现新版本后，点击 **查看 GitHub 发布页**，按系统选择文件。网络连接失败时可以点击 **重试**。按 Esc 或点窗口右上角的关闭按钮可收起提示。
+
+程序只在点击版本号或重试时检查更新。检查在后台进行，采集和供电控制可以继续使用。检查过程通过系统 `curl` 请求本项目的 GitHub 发布地址，不发送采集记录或设备信息，也不会自动下载安装包。系统没有 `curl` 时，可直接打开发布页查看版本。
 
 ## 深浅色切换
 
-首次启动使用浅色。点窗口右上角带月亮图标的 **深色**，即可切换到深蓝灰背景。点带太阳图标的 **浅色** 可以切回。采集期间也能切换，已选中的波形范围、采样和供电状态会保留。
+首次启动使用浅色。待机区、电流波形、总览、刻度和悬浮读数都会随主题切换。点窗口右上角带月亮图标的 **深色**，即可切换到深蓝灰背景。点带太阳图标的 **浅色** 可以切回。采集期间也能切换，已选中的波形范围、采样和供电状态会保留。
 
 程序会自动记住主题，重新打开后沿用上次的选择。主题单独保存在配置目录下的 `theme.txt`，无需点击“保存为启动设置”。切换时不会保存临时调整的电压、校准参数或确认框选项。
 
 | 深色界面 | 浅色界面 |
 | --- | --- |
 | [![深色界面](docs/preview-dark.png)](docs/preview-dark.png) | [![浅色界面](docs/preview.png)](docs/preview.png) |
-
-[版本说明](https://github.com/sunset4112/BLU-Scope/releases/tag/v0.2.1) · [SHA-256 校验值](https://github.com/sunset4112/BLU-Scope/releases/download/v0.2.1/BLU-Scope-0.2.1-SHA256.txt) · [第三方许可](THIRD_PARTY_NOTICES.txt)
 
 ## 首次使用
 
@@ -30,21 +36,21 @@ BLU Scope 用于查看 BLU 设备的实时电流波形、记录长时间采样�
 
 ## 选择系统并启动
 
-**Windows x64**　双击 `BLU-Scope-0.2.1.exe`。保留之前保存的启动设置。
+**Windows x64**　双击 `BLU-Scope-0.2.2.exe`。保留之前保存的启动设置。
 
 **Linux x86_64**　请在有图形桌面的系统上使用，支持 X11 和 Wayland。需要 glibc 2.28 或更新版本、OpenGL 或 EGL 驱动、libxkbcommon 和桌面对应的窗口系统库。打开与保存文件使用 XDG Desktop Portal，请安装与桌面匹配的后端。
 
 ```sh
-tar -xzf BLU-Scope-0.2.1-linux-x86_64.tar.gz
-cd BLU-Scope-0.2.1-linux-x86_64
+tar -xzf BLU-Scope-0.2.2-linux-x86_64.tar.gz
+cd BLU-Scope-0.2.2-linux-x86_64
 ./blu-scope
 ```
 
 若能发现设备却无法连接，可用 `ls -l /dev/ttyACM0` 查看端口权限，将示例路径换为列表中显示的实际设备。请按发行版要求给当前用户授予该串口的访问权限，常见的设备组为 `dialout` 或 `uucp`。用户组更改通常需要重新登录。无需以 root 身份启动程序。
 
-**macOS 11 或更新版本**　打开 `BLU-Scope-0.2.1-macOS-Universal.dmg`，将 `BLU Scope.app` 拖到 `Applications`（应用程序）。复制完成后推出镜像，从“应用程序”启动。通用版同时支持 Apple 芯片和 Intel Mac。端口列表优先显示 `/dev/cu.*`，同一接口的 `/dev/tty.*` 不重复列出。
+**macOS 11 或更新版本**　打开 `BLU-Scope-0.2.2-macOS-Universal.dmg`，将 `BLU Scope.app` 拖到 `Applications`（应用程序）。复制完成后推出镜像，从“应用程序”启动。通用版同时支持 Apple 芯片和 Intel Mac。端口列表优先显示 `/dev/cu.*`，同一接口的 `/dev/tty.*` 不重复列出。
 
-本版本仅有本地临时签名，未使用 Apple Developer ID 签名，未经 Apple 公证。若首次打开受阻，请先核对下载来源和 [SHA-256 校验值](https://github.com/sunset4112/BLU-Scope/releases/download/v0.2.1/BLU-Scope-0.2.1-SHA256.txt)，再参阅 [Apple 的安全打开说明](https://support.apple.com/zh-cn/102445)。
+本版本仅有本地临时签名，未使用 Apple Developer ID 签名，未经 Apple 公证。若首次打开受阻，请先核对下载来源和 [对应版本的 SHA-256 校验值](https://github.com/sunset4112/BLU-Scope/releases)，再参阅 [Apple 的安全打开说明](https://support.apple.com/zh-cn/102445)。
 
 **可选的终端命令**　仅当你已核对来源和校验值、信任这个应用且已将它安装到下方路径时，才考虑手动执行。该命令会递归移除应用及其包内文件的下载隔离标记，影响 macOS 对该应用的安全检查。正常启动时无需执行。若系统提示含有恶意软件或校验值不一致，请停止安装。
 
@@ -76,7 +82,7 @@ xattr -r -d com.apple.quarantine '/Applications/BLU Scope.app'
 
 ## 开启输出后没有电压或出现断开提示
 
-先保存旧版中的采样记录，再点 **断开设备** 释放端口。用 0.2.1 连接后，在窗口右下角打开 **串口诊断**，可以查看本次运行最近 120 条控制记录。诊断信息包括时间、端口、指令、耗时、写入结果及系统返回的错误，保留在内存中，不记录采样数据。需要反馈问题时请在退出前点 **复制记录**。
+先保存旧版中的采样记录，再点 **断开设备** 释放端口。用 0.2.2 连接后，在窗口右下角打开 **串口诊断**，可以查看本次运行最近 120 条控制记录。诊断信息包括时间、端口、指令、耗时、写入结果及系统返回的错误，保留在内存中，不记录采样数据。需要反馈问题时请在退出前点 **复制记录**。
 
 - **打开端口失败**　检查旧版、原厂程序、串口调试工具是否仍然连接该设备。
 - **设定电压或开启输出失败**　程序尝试发送关闭指令，保留可以继续通信的串口。不会自动重发开启指令。检查诊断中的失败步骤和错误码。
@@ -137,6 +143,8 @@ cargo test --release --locked
 cargo build --release --locked
 ```
 
+默认测试无需联网。要单独验证 GitHub 最新正式版查询，可执行 `cargo test --release --locked github_smoke -- --ignored --nocapture`。
+
 产物为 `target/release/blu-scope`，Windows 文件名为 `blu-scope.exe`。命令行可传入一个会话文件路径。开发时可用 `--preview preview.png` 或 `--preview-dark preview-dark.png` 分别生成浅色和深色的待机截图，随后自动退出。预览不会改动已保存的主题。
 
 Linux 与 macOS 版本嵌入 [Noto Sans SC 的中文字体子集](https://github.com/google/fonts/tree/main/ofl/notosanssc)。字体按 [SIL Open Font License 1.1](https://github.com/google/fonts/blob/main/ofl/notosanssc/OFL.txt) 分发，原始许可文本位于源码 `assets/OFL.txt`、Linux 程序目录或 Mac 应用包的 `Contents/Resources/OFL.txt` 中。
@@ -144,6 +152,7 @@ Linux 与 macOS 版本嵌入 [Noto Sans SC 的中文字体子集](https://github
 | 模块 | 作用 |
 |---|---|
 | src/app.rs、src/app/connection.rs、src/app/dialog.rs、src/app/standby.rs | 窗口、设备连接、确认操作与待机界面 |
+| src/app/updates.rs | 手动检查 GitHub 正式版、比较版本号和显示更新提示 |
 | src/ui.rs、src/ui/theme.rs、src/chart.rs | 配色、主题切换、布局样式、波形交互、峰值包络和总览 |
 | src/trace.rs、src/space.rs | 分块统计、内存和磁盘存储、剩余空间检查 |
 | src/device.rs、src/device/journal.rs、src/device/tests.rs | 端口识别、连接、输出控制和内存串口测试 |
@@ -151,4 +160,4 @@ Linux 与 macOS 版本嵌入 [Noto Sans SC 的中文字体子集](https://github
 | src/files.rs、src/firmware.rs | 会话和 CSV 读写、固件文件只读检查 |
 | src/app/tests.rs 与各模块测试 | 无硬件回归测试，包括鼠标交互和自动记录恢复 |
 
-Windows 版已检查两套主题并通过 69 项无硬件测试。Linux 与 macOS 版为交叉编译产物，尚未在对应系统和真实 BLU 设备上联调。
+Windows 版已检查两套主题，通过 75 项离线测试和 1 项 GitHub 联网测试。Linux 与 macOS 版为交叉编译产物，尚未在对应系统和真实 BLU 设备上联调。

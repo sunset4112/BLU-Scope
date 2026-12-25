@@ -1,4 +1,4 @@
-BLU Scope 0.2.1 — 第三方组件与许可 / Third-party notices
+BLU Scope 0.2.2 — 第三方组件与许可 / Third-party notices
 
 以下许可适用于各自的第三方组件。组件列表合并了 Windows、Linux 和 macOS 的依赖，
 实际使用的组件随系统架构和编译选项而异。相同文本集中列出一次。
@@ -181,6 +181,7 @@ rustix 1.1.7   |   Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT   |   htt
 ryu 1.0.23   |   Apache-2.0 OR BSL-1.0   |   https://crates.io/crates/ryu/1.0.23
 scoped-tls 1.0.1   |   MIT/Apache-2.0   |   https://crates.io/crates/scoped-tls/1.0.1
 scopeguard 1.2.0   |   MIT OR Apache-2.0   |   https://crates.io/crates/scopeguard/1.2.0
+semver 1.0.28   |   MIT OR Apache-2.0   |   https://crates.io/crates/semver/1.0.28
 serde 1.0.230   |   MIT OR Apache-2.0   |   https://crates.io/crates/serde/1.0.230
 serde_core 1.0.230   |   MIT OR Apache-2.0   |   https://crates.io/crates/serde_core/1.0.230
 serde_derive 1.0.230   |   MIT OR Apache-2.0   |   https://crates.io/crates/serde_derive/1.0.230
@@ -1270,6 +1271,7 @@ proc-macro2 1.0.107 • LICENSE-MIT
 quote 1.0.47 • LICENSE-MIT
 rustix 0.38.44 • LICENSE-MIT
 rustix 1.1.7 • LICENSE-MIT
+semver 1.0.28 • LICENSE-MIT
 serde 1.0.230 • LICENSE-MIT
 serde_core 1.0.230 • LICENSE-MIT
 serde_derive 1.0.230 • LICENSE-MIT
@@ -1623,6 +1625,7 @@ mach2 0.4.3 • LICENSE-APACHE
 proc-macro2 1.0.107 • LICENSE-APACHE
 quote 1.0.47 • LICENSE-APACHE
 ryu 1.0.23 • LICENSE-APACHE
+semver 1.0.28 • LICENSE-APACHE
 serde 1.0.230 • LICENSE-APACHE
 serde_core 1.0.230 • LICENSE-APACHE
 serde_derive 1.0.230 • LICENSE-APACHE

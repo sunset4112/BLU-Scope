@@ -5,8 +5,7 @@ const fn rgb(r: u8, g: u8, b: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
-/// The chart keeps a dark background in both themes so the trace and markers
-/// retain their meaning. Solid controls use a different foreground from labels.
+/// Plot ink, markers and backgrounds are chosen together for each theme.
 pub struct Palette {
     pub canvas: Color32,
     pub panel: Color32,
@@ -26,6 +25,9 @@ pub struct Palette {
     pub plot: Color32,
     pub grid: Color32,
     pub standby_grid: Color32,
+    pub wave: Color32,
+    pub overview_wave: Color32,
+    pub marker: Color32,
     pub backdrop: Color32,
 }
 
@@ -45,9 +47,12 @@ const LIGHT: Palette = Palette {
     disabled: rgb(88, 108, 131),
     disabled_text: Color32::WHITE,
     track: rgb(216, 227, 238),
-    plot: rgb(14, 28, 46),
-    grid: rgb(43, 63, 84),
-    standby_grid: rgb(26, 44, 65),
+    plot: Color32::WHITE,
+    grid: rgb(222, 231, 240),
+    standby_grid: rgb(235, 241, 246),
+    wave: rgb(0, 122, 111),
+    overview_wave: rgb(31, 124, 124),
+    marker: rgb(173, 80, 6),
     backdrop: Color32::from_rgba_premultiplied(3, 8, 16, 110),
 };
 
@@ -70,6 +75,9 @@ const DARK: Palette = Palette {
     plot: rgb(8, 17, 30),
     grid: rgb(39, 57, 79),
     standby_grid: rgb(20, 36, 55),
+    wave: rgb(65, 231, 196),
+    overview_wave: rgb(86, 166, 173),
+    marker: super::AMBER,
     backdrop: Color32::from_black_alpha(148),
 };
 

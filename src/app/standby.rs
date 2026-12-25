@@ -100,7 +100,7 @@ impl App {
         let (r, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
         let p = ui.painter();
         let center = r.center();
-        p.rect_filled(r, 12., colors.plot);
+        p.rect(r, 12., colors.plot, Stroke::new(1_f32, colors.line));
         // Faint graticule only. No axis values or trace until there are samples.
         let step = 48.;
         let nx = (r.width() / (2. * step)) as i32;
@@ -141,15 +141,15 @@ impl App {
         p.add(mesh);
 
         let c = center - vec2(0., 35.);
-        p.circle_filled(c, 33., Color32::from_rgb(19, 55, 66));
-        p.circle_stroke(c, 33., Stroke::new(1_f32, Color32::from_rgb(26, 83, 88)));
-        let pen = Stroke::new(2.2_f32, WAVE);
+        p.circle_filled(c, 33., colors.success_bg);
+        p.circle_stroke(c, 33., Stroke::new(1_f32, colors.wave.gamma_multiply(0.25)));
+        let pen = Stroke::new(2.2_f32, colors.wave);
         if self.connected() {
             let screen = Rect::from_center_size(c - vec2(0., 2.), vec2(31., 22.));
             p.rect_stroke(screen, 4., pen);
             p.vline(c.x, c.y + 9. ..=c.y + 14., pen);
             p.hline(c.x - 7. ..=c.x + 7., c.y + 14., pen);
-            p.circle_filled(c - vec2(0., 2.), 3., WAVE);
+            p.circle_filled(c - vec2(0., 2.), 3., colors.wave);
         } else {
             let plug = Rect::from_min_max(c + vec2(-10., -6.), c + vec2(10., 8.));
             p.rect_stroke(
@@ -179,7 +179,7 @@ impl App {
             Align2::CENTER_CENTER,
             title,
             bold(21.),
-            WHITE,
+            colors.text,
         );
         text(
             p,
@@ -187,7 +187,7 @@ impl App {
             Align2::CENTER_CENTER,
             detail,
             FontId::proportional(14.),
-            SUB,
+            colors.muted,
         );
     }
 }

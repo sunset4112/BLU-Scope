@@ -23,6 +23,7 @@ mod connection;
 mod dialog;
 mod measurements;
 mod standby;
+mod updates;
 use dialog::{Intent, Prompt};
 
 enum Output {
@@ -126,6 +127,7 @@ pub struct App {
     error: bool,
     advanced: bool,
     guide: bool,
+    updates: updates::Updates,
     shot: Option<PathBuf>,
     preview: bool,
     task: Option<Task>,
@@ -181,6 +183,7 @@ impl App {
             error: false,
             advanced: false,
             guide: false,
+            updates: updates::Updates::default(),
             preview: preview.is_some(),
             shot: preview,
             task: None,
@@ -584,9 +587,30 @@ impl App {
                         bold(12.5),
                         colors.accent,
                     );
-                    let (badge, _) =
-                        ui.allocate_exact_size(version.size() + vec2(16., 7.), Sense::hover());
-                    ui.painter().rect_filled(badge, 6., colors.tint);
+                    let (badge, response) =
+                        ui.allocate_exact_size(version.size() + vec2(16., 7.), Sense::click());
+                    response.widget_info(|| {
+                        WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), "检查更新")
+                    });
+                    let highlight = response.hovered() || response.has_focus();
+                    if response
+                        .on_hover_cursor(CursorIcon::PointingHand)
+                        .on_hover_text("检查更新")
+                        .clicked()
+                        && self.prompt.is_none()
+                    {
+                        self.updates.check(ctx);
+                    }
+                    ui.painter().rect(
+                        badge,
+                        6.,
+                        colors.tint,
+                        if highlight {
+                            Stroke::new(1_f32, colors.accent)
+                        } else {
+                            Stroke::NONE
+                        },
+                    );
                     ui.painter().galley(
                         badge.center() - version.size() * 0.5,
                         version,
@@ -1090,6 +1114,10 @@ impl App {
             self.diagnostics = false;
             self.guide = false;
             self.advanced = false;
+            self.updates.open = false;
+        }
+        if self.prompt.is_none() {
+            self.updates.show(ctx);
         }
         if self.diagnostics {
             Window::new("串口诊断")
@@ -1215,6 +1243,7 @@ impl App {
                     ui.set_width(383.);
                     ui.add_space(5.);
                     for (i, (title, body)) in [
+                        ("更新", "点击标题旁的版本号，检查 GitHub 新版本。"),
                         ("外观", "点击右上角「深色」或「浅色」，自动记住选择。"),
                         ("连接", "选择端口后点击「连接设备」，输出默认关闭。"),
                         ("供电", "确认开启后，拖动滑块可实时调压。"),
