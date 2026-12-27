@@ -1,7 +1,7 @@
 use crate::{
     device::Device,
     signal::{Decoder, Mean, Scope, Settings},
-    trace::NATIVE,
+    trace::{NATIVE, Samples},
 };
 use anyhow::{Result, bail};
 use std::{
@@ -25,10 +25,10 @@ pub enum Event {
     OutputDisabled,
     VoltageChanged(u32),
     VoltageFailed(String),
-    Data(Vec<f32>),
+    Data(Samples),
     Trigger {
         start: i64,
-        values: Vec<f32>,
+        samples: Samples,
     },
     Progress {
         input: u64,
@@ -230,10 +230,7 @@ fn run(
 ) -> Result<()> {
     cfg.validate();
     let note = format!("{} · 采集中", d.port);
-    let volts = d
-        .output_mv()
-        .map(|mv| f64::from(mv) / 1000.)
-        .unwrap_or(cfg.volts);
+    let volts = f64::from(d.output_mv().unwrap_or(0)) / 1000.;
     let mut decoder = Decoder::new(d.cal.clone());
     let mut avg = Mean::new(cfg.hz);
     let mut scope = Scope::new(&cfg);
@@ -275,27 +272,34 @@ fn run(
                 continue;
             }
         }
-        let mut batch = Vec::with_capacity(decoded.len());
+        // The port is owned by this thread. Only completed writes affect the next batch.
+        let mv = d.output_mv().unwrap_or(0);
+        let mut batch = Samples::default();
+        if !cfg.scope {
+            batch
+                .values
+                .reserve(decoded.len() / (NATIVE / cfg.hz) as usize);
+        }
         let mut latest = None;
         for &v in &decoded {
             latest = Some(v);
             total += 1;
             if cfg.scope {
-                if let Some(values) = scope.push(v, &cfg) {
-                    let record_start = start + ((total - values.len() as u64) / 100) as i64;
+                if let Some(samples) = scope.push(v, mv, &cfg) {
+                    let record_start = start + ((total - samples.values.len() as u64) / 100) as i64;
                     post(
                         tx,
                         Event::Trigger {
                             start: record_start,
-                            values,
+                            samples,
                         },
                     )?;
                     if !cfg.repeat {
                         break 'outer;
                     }
                 }
-            } else if let Some(x) = avg.push(v) {
-                batch.push(x);
+            } else {
+                avg.push(v, mv, &mut batch);
             }
             if cap > 0 && total >= cap {
                 break;
@@ -304,7 +308,7 @@ fn run(
         if let Some(ua) = latest {
             live.publish(received, ua);
         }
-        if !batch.is_empty() {
+        if !batch.values.is_empty() {
             post(tx, Event::Data(batch))?;
         }
         if reported.elapsed() >= Duration::from_millis(160) {

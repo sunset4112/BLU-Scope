@@ -15,7 +15,7 @@ impl App {
             ("最小电流", valid.then(|| amps(f64::from(stats.lo)))),
             (
                 "平均功率",
-                valid.then(|| scaled(stats.mean() * self.cfg.volts, ["nW", "µW", "mW", "W"])),
+                valid.then(|| scaled(stats.mean_uw(), ["nW", "µW", "mW", "W"])),
             ),
             (
                 "有效电量",
@@ -37,6 +37,13 @@ impl App {
         let first = Rect::from_min_size(area.min, vec2(slot, area.height()));
         ui.interact(first, ui.id().with("live_current"), Sense::hover())
             .on_hover_text("显示最新采样值，不受保存速率、缩放或选区影响。");
+        let power = first.translate(vec2(4. * slot, 0.));
+        ui.interact(power, ui.id().with("mean_power"), Sense::hover())
+            .on_hover_text(if self.trace.levels.is_empty() && self.trace.len() > 0 {
+                "按手动填写的计算电压估算功耗。"
+            } else {
+                "按采样时的输出电压分段估算功耗，调压不会改变之前的样本。"
+            });
         for (i, (label, reading)) in data.into_iter().enumerate() {
             let x = area.left() + slot * i as f32;
             if i > 0 {

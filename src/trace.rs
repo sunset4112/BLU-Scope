@@ -1,5 +1,6 @@
 //! Six-byte session records. Keep short traces in memory, promote long traces
 //! to a scratch file, and keep two levels of min/max/sum indexes in RAM.
+mod voltage;
 use anyhow::{Context, Result, ensure};
 use std::{
     fs::File,
@@ -8,6 +9,8 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
+use voltage::power_reader;
+pub use voltage::{Samples, VoltageStep};
 
 pub const RATES: [u32; 6] = [1, 10, 100, 1_000, 10_000, 100_000];
 pub const NATIVE: u32 = 100_000;
@@ -20,6 +23,7 @@ pub struct Stats {
     pub count: usize,
     pub valid: usize,
     pub sum: f64,
+    pub sum_uw: f64,
     pub lo: f32,
     pub hi: f32,
 }
@@ -29,6 +33,7 @@ impl Default for Stats {
             count: 0,
             valid: 0,
             sum: 0.,
+            sum_uw: 0.,
             lo: f32::INFINITY,
             hi: f32::NEG_INFINITY,
         }
@@ -48,11 +53,18 @@ impl Stats {
         self.count += s.count;
         self.valid += s.valid;
         self.sum += s.sum;
+        self.sum_uw += s.sum_uw;
         self.hi = self.hi.max(s.hi);
         self.lo = self.lo.min(s.lo);
     }
     pub fn mean(&self) -> f64 {
         self.sum / self.valid as f64
+    }
+    pub fn mean_uw(&self) -> f64 {
+        self.sum_uw / self.valid as f64
+    }
+    pub fn mwh(&self, hz: u32) -> f64 {
+        self.sum_uw / 3_600_000. / f64::from(hz)
     }
     pub fn mah(&self, hz: u32) -> f64 {
         if self.valid == 0 {
@@ -73,6 +85,7 @@ pub struct Trace {
     pub hz: u32,
     pub start_ms: f64,
     pub volts: Option<f64>,
+    pub levels: Vec<VoltageStep>,
     pub recording: Option<PathBuf>,
     pub note: String,
     pub origin_ms: f64,
@@ -98,6 +111,7 @@ impl Trace {
             hz,
             start_ms,
             volts: None,
+            levels: Vec::new(),
             recording: None,
             note: String::new(),
             origin_ms: 0.,
@@ -154,10 +168,14 @@ impl Trace {
         } else {
             self.bytes.extend_from_slice(b);
         }
+        let mut power = power_reader(&self.levels, self.len());
         for frame in b.chunks_exact(6) {
             let v = current(frame);
             self.all.add(v);
             self.partial.add(v);
+            let uw = power(v);
+            self.all.sum_uw += uw;
+            self.partial.sum_uw += uw;
             if self.partial.count == BLOCK {
                 self.group.merge(self.partial);
                 self.pages.push(std::mem::take(&mut self.partial));
@@ -210,6 +228,13 @@ impl Trace {
         })?;
         Ok(v)
     }
+    pub fn measurements(&self, r: Range<usize>, manual_volts: f64) -> Result<Stats> {
+        let mut stats = self.stats(r)?;
+        if self.levels.is_empty() {
+            stats.sum_uw = stats.sum * manual_volts;
+        }
+        Ok(stats)
+    }
     pub fn stats(&self, r: Range<usize>) -> Result<Stats> {
         if r == self.full() {
             return Ok(self.all);
@@ -227,9 +252,12 @@ impl Trace {
                 i += BLOCK;
             } else {
                 let end = (i + BLOCK - i % BLOCK).min(r.end);
+                let mut power = power_reader(&self.levels, i);
                 self.visit(i..end, |b| {
                     for rec in b.chunks_exact(6) {
-                        s.add(current(rec))
+                        let ua = current(rec);
+                        s.add(ua);
+                        s.sum_uw += power(ua);
                     }
                     Ok(())
                 })?;
@@ -247,9 +275,12 @@ impl Trace {
         if step < BLOCK {
             let mut i = r.start;
             let mut s = Stats::default();
+            let mut power = power_reader(&self.levels, r.start);
             self.visit(r.clone(), |b| {
                 for rec in b.chunks_exact(6) {
-                    s.add(current(rec));
+                    let ua = current(rec);
+                    s.add(ua);
+                    s.sum_uw += power(ua);
                     if s.count == step {
                         result.push(Bin { from: i, s });
                         i += step;

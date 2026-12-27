@@ -352,7 +352,7 @@ fn live_write_error_attempts_off_once_and_keeps_a_responding_port() -> Result<()
     }
     assert!(matches!(
         job.rx.recv_timeout(Duration::from_secs(2))?,
-        Event::Data(_)
+        Event::Data(batch) if batch.levels.len()==1 && batch.levels[0].mv == 0
     ));
     job.request_stop();
     let d = job.join()?;
@@ -424,7 +424,7 @@ fn scope_reads_a_trigger_from_the_port_and_returns_the_connection() -> Result<()
         .rx
         .try_iter()
         .find_map(|e| match e {
-            Event::Trigger { values, .. } => Some(values),
+            Event::Trigger { samples, .. } => Some(samples.values),
             _ => None,
         })
         .unwrap();

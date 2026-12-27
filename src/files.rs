@@ -1,4 +1,4 @@
-use crate::trace::Trace;
+use crate::trace::{Trace, VoltageStep};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::json;
 use std::{
@@ -8,6 +8,10 @@ use std::{
     path::Path,
 };
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
+
+// Optional BLU Scope extension. Leave the six-byte current samples untouched.
+const VOLTAGE_FILE: &str = "rustScope/voltage.json";
+const MAX_VOLTAGE_BYTES: u64 = 64 * 1024 * 1024;
 
 // A write only replaces its destination after the encoder has finished successfully.
 pub fn atomic(path: &Path, write: impl FnOnce(&mut File) -> Result<()>) -> Result<()> {
@@ -45,6 +49,10 @@ pub fn save(trace: &Trace, path: &Path, r: Range<usize>, volts: f64, csv: bool) 
             let opt = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
             w.start_file("metadata.json", opt)?;
             let t0 = 1000. * r.start as f64 / trace.hz as f64;
+            let volts = trace
+                .voltage_at(r.end - 1)
+                .map(VoltageStep::volts)
+                .unwrap_or(volts);
             serde_json::to_writer(
                 &mut w,
                 &json!({
@@ -54,6 +62,14 @@ pub fn save(trace: &Trace, path: &Path, r: Range<usize>, volts: f64, csv: bool) 
                         "trigger":trace.trigger.filter(|i|r.contains(i)).map(|i|i-r.start)}
                 }),
             )?;
+            if !trace.levels.is_empty() {
+                let levels = trace.voltage_range(r.clone());
+                VoltageStep::validate(&levels, r.len())?;
+                let data = serde_json::to_vec(&levels)?;
+                ensure!(data.len() as u64 <= MAX_VOLTAGE_BYTES, "分段电压记录过大");
+                w.start_file(VOLTAGE_FILE, opt)?;
+                w.write_all(&data)?;
+            }
             // minimap.raw is an optional derived cache. Rebuild from the samples on open.
             w.start_file(
                 "session.raw",
@@ -114,8 +130,21 @@ fn load_zip(file: File, name: String) -> Result<Trace> {
         .filter(|v| (0.001..=1000.).contains(v));
     t.origin_ms = ext["originMs"].as_f64().unwrap_or(0.);
     t.legacy_example = ext["simulated"].as_bool().unwrap_or(false);
+    match z.by_name(VOLTAGE_FILE) {
+        Err(zip::result::ZipError::FileNotFound) => {}
+        Err(error) => return Err(error.into()),
+        Ok(levels) => {
+            ensure!(levels.size() <= MAX_VOLTAGE_BYTES, "分段电压记录过大");
+            t.levels = serde_json::from_reader(BufReader::new(levels.take(MAX_VOLTAGE_BYTES + 1)))?;
+            ensure!(!t.levels.is_empty(), "缺少分段电压记录");
+        }
+    }
     let raw = z.by_name("session.raw").context("会话缺少 session.raw")?;
     let bytes = raw.size();
+    if !t.levels.is_empty() {
+        VoltageStep::validate(&t.levels, usize::try_from(bytes / 6)?)?;
+        t.volts = t.levels.last().copied().map(VoltageStep::volts);
+    }
     read_frames(raw, &mut t, bytes)?;
     t.trigger = ext["trigger"]
         .as_u64()

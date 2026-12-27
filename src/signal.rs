@@ -1,4 +1,4 @@
-use crate::trace::NATIVE;
+use crate::trace::{NATIVE, Samples};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
@@ -68,9 +68,6 @@ impl Settings {
     }
     pub fn pre_samples(&self) -> usize {
         (self.length_ms * self.pre_percent) as usize
-    }
-    pub fn mwh(&self, mah: f64) -> f64 {
-        self.volts * mah
     }
 }
 
@@ -224,6 +221,9 @@ pub struct Mean {
     per: u32,
     n: u32,
     sum: f64,
+    sum_uw: f64,
+    last_mv: u32,
+    mixed: bool,
 }
 impl Mean {
     pub fn new(rate: u32) -> Self {
@@ -231,26 +231,37 @@ impl Mean {
             per: NATIVE / rate,
             n: 0,
             sum: 0.,
+            sum_uw: 0.,
+            last_mv: 0,
+            mixed: false,
         }
     }
-    pub fn push(&mut self, x: f32) -> Option<f32> {
+    pub fn push(&mut self, ua: f32, mv: u32, out: &mut Samples) {
+        if self.per == 1 {
+            out.push(ua, mv, None);
+            return;
+        }
+        self.mixed |= self.n != 0 && self.last_mv != mv;
+        self.last_mv = mv;
         self.n += 1;
-        self.sum += x as f64;
+        self.sum += f64::from(ua);
+        self.sum_uw += f64::from(ua) * f64::from(mv) / 1000.;
         if self.n == self.per {
-            let val = (self.sum / self.per as f64) as f32;
+            let mean = (self.sum / f64::from(self.per)) as f32;
+            let power = (self.mixed && mean.is_finite()).then(|| self.sum_uw / f64::from(self.per));
+            out.push(mean, mv, power);
             self.sum = 0.;
+            self.sum_uw = 0.;
             self.n = 0;
-            Some(val)
-        } else {
-            None
+            self.mixed = false;
         }
     }
 }
 
 pub struct Scope {
     prev: f32,
-    buf: VecDeque<f32>,
-    pending: Vec<f32>,
+    buf: VecDeque<(f32, u32)>,
+    pending: Samples,
     pre: usize,
     total: usize,
 }
@@ -260,34 +271,36 @@ impl Scope {
         Self {
             prev: f32::NAN,
             buf: VecDeque::with_capacity(pre + 1),
-            pending: vec![],
+            pending: Samples::default(),
             pre,
             total: cfg.length_ms as usize * 100,
         }
     }
-    pub fn push(&mut self, v: f32, cfg: &Settings) -> Option<Vec<f32>> {
+    pub fn push(&mut self, v: f32, mv: u32, cfg: &Settings) -> Option<Samples> {
         let edge = if cfg.falling {
             self.prev > cfg.level_ua && v <= cfg.level_ua
         } else {
             self.prev < cfg.level_ua && v >= cfg.level_ua
         };
         self.prev = v;
-        if self.pending.is_empty() {
+        if self.pending.values.is_empty() {
             if self.buf.len() == self.pre && edge {
-                self.pending.reserve(self.total);
-                self.pending.extend(self.buf.drain(..));
+                self.pending.values.reserve(self.total);
+                for (ua, voltage) in self.buf.drain(..) {
+                    self.pending.push(ua, voltage, None);
+                }
             } else {
                 if self.pre > 0 {
                     if self.buf.len() == self.pre {
                         self.buf.pop_front();
                     }
-                    self.buf.push_back(v);
+                    self.buf.push_back((v, mv));
                 }
                 return None;
             }
         }
-        self.pending.push(v);
-        if self.pending.len() == self.total {
+        self.pending.push(v, mv, None);
+        if self.pending.values.len() == self.total {
             self.prev = f32::NAN;
             Some(std::mem::take(&mut self.pending))
         } else {
@@ -365,14 +378,12 @@ mod tests {
     #[test]
     fn downsampling_retains_unknown_samples() {
         let mut m = Mean::new(10_000);
-        let mut out = vec![];
+        let mut out = Samples::default();
         for i in 0..20 {
-            if let Some(x) = m.push(if i == 15 { f32::NAN } else { i as f32 }) {
-                out.push(x)
-            }
+            m.push(if i == 15 { f32::NAN } else { i as f32 }, 3300, &mut out);
         }
-        assert_eq!(out[0], 4.5);
-        assert!(out[1].is_nan());
+        assert_eq!(out.values[0], 4.5);
+        assert!(out.values[1].is_nan());
     }
     #[test]
     fn both_trigger_edges_include_pretrigger() {
@@ -386,10 +397,19 @@ mod tests {
             };
             let mut s = Scope::new(&c);
             let r = (0..160)
-                .find_map(|i| s.push(if (i < 60) ^ falling { 0. } else { 9. }, &c))
+                .find_map(|i| {
+                    s.push(
+                        if (i < 60) ^ falling { 0. } else { 9. },
+                        if i < 60 { 1800 } else { 3300 },
+                        &c,
+                    )
+                })
                 .unwrap();
-            assert_eq!(r.len(), 100);
-            assert!(r[19] != r[20]);
+            assert_eq!(r.values.len(), 100);
+            assert!(r.values[19] != r.values[20]);
+            assert_eq!(r.levels.len(), 2);
+            assert_eq!((r.levels[0].sample, r.levels[0].mv), (0, 1800));
+            assert_eq!((r.levels[1].sample, r.levels[1].mv), (20, 3300));
         }
     }
 }

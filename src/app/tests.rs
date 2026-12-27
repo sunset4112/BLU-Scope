@@ -1,3 +1,4 @@
+use super::connection::CalculationVoltage;
 use super::*;
 use egui::{Event as E, MouseWheelUnit, PointerButton, RawInput};
 
@@ -99,7 +100,12 @@ fn voltage_entry_has_fixed_boundaries_and_preserves_millivolt_precision() {
     assert_eq!(test.app.cfg.output_mv, 500);
     enter(&mut test, output_y, "3.333");
     assert_eq!(test.app.cfg.output_mv, 3333);
-    assert_eq!(test.app.cfg.volts, 3.3);
+    assert_eq!(test.app.cfg.volts, 3.3); // The separate legacy file reference is untouched.
+    assert_eq!(
+        test.app.calculation_voltage(),
+        CalculationVoltage::Preset(3333)
+    );
+    test.find_label("3.333 V");
     assert!(
         test.app.output_mv().is_none() && test.app.port.is_none() && test.app.capture.is_none()
     );
@@ -416,6 +422,10 @@ fn live_drag_changes_only_voltage_before_release_then_sends_final_value() {
     test.app.confirm_output();
     test.app.finish_power();
     assert_eq!(test.app.output_mv(), Some(500));
+    assert_eq!(
+        test.app.calculation_voltage(),
+        CalculationVoltage::Output(500)
+    );
     let start = log.lock().unwrap().len();
     test.button(pos2(65., y), true);
     test.frame(vec![E::PointerMoved(pos2(136., y))]);
@@ -429,6 +439,10 @@ fn live_drag_changes_only_voltage_before_release_then_sends_final_value() {
     test.frame(vec![]);
     test.app.finish_power();
     assert_eq!(test.app.output_mv(), Some(5100));
+    assert_eq!(
+        test.app.calculation_voltage(),
+        CalculationVoltage::Output(5100)
+    );
     let bytes = log.lock().unwrap().clone();
     assert!(bytes[start..].chunks_exact(3).all(|w| w[0] == 0x0d));
     assert!(bytes.ends_with(&[0x0d, 0x13, 0xec]));
@@ -511,6 +525,8 @@ fn start_off_then_enable_adjust_disable_and_reenable_without_restarting_capture(
     let n = log.lock().unwrap().len();
     t.click_label("开始采集");
     t.wait_until(|a| a.trace.label == "FAKE" && a.trace.len() > 0);
+    assert_eq!(t.app.calculation_voltage(), CalculationVoltage::Output(0));
+    t.find_label("0.000 V");
     t.click_label("开启输出");
     assert!(matches!(
         t.app.prompt,
@@ -529,17 +545,36 @@ fn start_off_then_enable_adjust_disable_and_reenable_without_restarting_capture(
     t.click_label("开启输出");
     t.click_label("确认开启");
     t.wait_until(|a| a.output_mv() == Some(3300));
+    assert_eq!(
+        t.app.calculation_voltage(),
+        CalculationVoltage::Output(3300)
+    );
+    t.wait_until(|a| a.trace.levels.last().is_some_and(|s| s.mv == 3300));
     let y = t.find_label("5.1 V").y;
     t.click(202., y);
     t.wait_until(|a| a.output_mv() == Some(5100));
+    assert_eq!(
+        t.app.calculation_voltage(),
+        CalculationVoltage::Output(5100)
+    );
+    t.wait_until(|a| a.trace.levels.last().is_some_and(|s| s.mv == 5100));
     t.click_label("关闭输出");
     t.wait_until(|a| a.output_mv().is_none());
     assert!(t.app.capture.is_some());
+    assert_eq!(t.app.calculation_voltage(), CalculationVoltage::Output(0));
+    t.wait_until(|a| a.trace.levels.last().is_some_and(|s| s.mv == 0));
     t.click(57., y);
     assert_eq!(t.app.cfg.output_mv, 500);
+    assert_eq!(t.app.calculation_voltage(), CalculationVoltage::Output(0));
     t.click_label("开启输出");
     t.click_label("确认开启");
     t.wait_until(|a| a.output_mv() == Some(500));
+    assert_eq!(t.app.calculation_voltage(), CalculationVoltage::Output(500));
+    t.wait_until(|a| a.trace.levels.last().is_some_and(|s| s.mv == 500));
+    assert_eq!(
+        t.app.trace.levels.iter().map(|s| s.mv).collect::<Vec<_>>(),
+        [0, 3300, 5100, 0, 500]
+    );
     assert!(t.app.trace.len() > before + 512);
     t.click_label("停止采集");
     t.wait_until(|a| a.capture.is_none());
@@ -1460,4 +1495,67 @@ fn standby_and_active_waveform_follow_the_selected_theme() {
             )));
         }
     }
+}
+
+#[test]
+fn imported_voltage_is_local_to_the_record_and_cannot_change_the_device() -> Result<()> {
+    let mut t = FrameTest::new();
+    t.app.cfg.output_mv = 2400;
+    let mut legacy = Trace::new("old.blu2", 1000, 0.);
+    legacy.volts = Some(12.);
+    legacy.append(&[1000., 1000.])?;
+    t.app.set_trace(legacy, false);
+    assert_eq!(t.app.calculation_voltage(), CalculationVoltage::Manual);
+    assert_eq!(
+        t.app.trace.measurements(0..2, t.app.cfg.volts)?.mean_uw(),
+        12000.
+    );
+    let mut trace = Trace::new("levels.blu2", 1000, 0.);
+    let mut samples = crate::trace::Samples::default();
+    samples.push(1000., 1800, None);
+    samples.push(1000., 3300, None);
+    trace.append_samples(samples)?;
+    t.app.set_trace(trace, false);
+    assert_eq!(
+        t.app.calculation_voltage(),
+        CalculationVoltage::Recorded(3300)
+    );
+    t.app.chart.selection = Some(0..1);
+    assert_eq!(
+        t.app.calculation_voltage(),
+        CalculationVoltage::Recorded(1800)
+    );
+    assert_eq!(
+        t.app.trace.measurements(0..2, t.app.cfg.volts)?.mean_uw(),
+        2550.
+    );
+    assert_eq!(t.app.cfg.output_mv, 2400);
+    assert_eq!(t.app.cfg.volts, 12.);
+    assert!(t.app.pending_mv.is_none() && t.app.output_mv().is_none());
+    Ok(())
+}
+
+#[test]
+fn calculation_readout_follows_presets_without_turning_on_output() {
+    let mut t = FrameTest::new();
+    let (device, log) = device::tests::connected();
+    t.app.set_ports(vec!["FAKE".into()]);
+    t.app.device = Some(device);
+    let original = log.lock().unwrap().clone();
+    for size in [vec2(1000., 650.), vec2(1280., 824.)] {
+        t.size = size;
+        for (end, label) in [(57., "0.500 V"), (202., "5.100 V")] {
+            let y = t.find_label("5.1 V").y;
+            t.click(end, y);
+            let row = t.find_label("计算电压");
+            let value = t.find_label(label);
+            assert!((row.y - value.y).abs() < 5. && row.x < value.x);
+            assert!(t.app.output_mv().is_none());
+            assert!(t.app.pending_mv.is_none());
+        }
+        t.click_label("深色");
+        t.find_label("预设");
+        t.click_label("浅色");
+    }
+    assert_eq!(*log.lock().unwrap(), original);
 }

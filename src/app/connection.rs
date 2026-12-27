@@ -2,6 +2,15 @@ use super::*;
 
 const PORT_WIDTH: f32 = 130.;
 
+#[derive(Debug, PartialEq)]
+pub(super) enum CalculationVoltage {
+    Preset(u32),
+    Output(u32),
+    Recorded(u32),
+    Manual,
+    Unknown,
+}
+
 fn selected_port_label(ui: &Ui, port: &str) -> String {
     let colors = palette(ui.ctx());
     let spacing = ui.spacing();
@@ -592,15 +601,74 @@ impl App {
             self.switch_output();
         }
         self.pump_voltage(ui.ctx());
+        self.calculation_voltage_row(ui);
+    }
+
+    // Keep the device preset and the offline reference separate. Changing the
+    // latter must never schedule a command, even if a device is connected.
+    pub(super) fn calculation_voltage(&self) -> CalculationVoltage {
+        use CalculationVoltage::*;
+        if let Some(job) = &self.capture {
+            return Output(job.output_mv.unwrap_or(0));
+        }
+        if self.trace.len() > 0 && self.trace.levels.is_empty() {
+            return Manual;
+        }
+        if !self.connected()
+            && let Some(step) = self
+                .trace
+                .voltage_at(self.chart.measured().end.saturating_sub(1))
+        {
+            return Recorded(step.mv);
+        }
+        if self.device.as_ref().is_some_and(Device::uncertain) {
+            return Unknown;
+        }
+        self.output_mv()
+            .map(Output)
+            .unwrap_or(Preset(self.cfg.output_mv))
+    }
+
+    fn calculation_voltage_row(&mut self, ui: &mut Ui) {
+        let colors = palette(ui.ctx());
         row(ui, "计算电压", |ui| {
-            ui.add(
-                DragValue::new(&mut self.cfg.volts)
-                    .speed(0.01)
-                    .range(0.001..=1000.)
-                    .fixed_decimals(3)
-                    .suffix(" V"),
+            use CalculationVoltage::*;
+            let (mv, source, hint) = match self.calculation_voltage() {
+                Manual => {
+                    ui.add(
+                        DragValue::new(&mut self.cfg.volts)
+                            .speed(0.01)
+                            .range(0.001..=1000.)
+                            .fixed_decimals(3)
+                            .suffix(" V"),
+                    )
+                    .on_hover_text("这份记录没有分段电压，可手动设置功耗估算值。");
+                    small(ui, "手动");
+                    return;
+                }
+                Unknown => {
+                    small(ui, "输出状态未知");
+                    return;
+                }
+                Preset(mv) => (mv, "预设", "待机时跟随预设，采集中关闭输出按 0 V 计算。"),
+                Recorded(mv) => (
+                    mv,
+                    "记录",
+                    "显示选区或窗口末尾的记录电压，功耗按各段电压计算。",
+                ),
+                Output(mv) => (
+                    mv,
+                    "自动",
+                    "根据成功写入的输出指令估算，调压不改变历史功耗。",
+                ),
+            };
+            ui.label(
+                RichText::new(format!("{:.3} V", f64::from(mv) / 1000.))
+                    .font(bold(14.))
+                    .color(colors.text),
             )
-            .on_hover_text("仅用于估算功耗，不改变设备输出。");
+            .on_hover_text(hint);
+            small(ui, source).on_hover_text(hint);
         });
     }
 }

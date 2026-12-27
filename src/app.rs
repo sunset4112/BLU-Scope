@@ -219,7 +219,10 @@ impl App {
         self.error = true;
     }
     fn set_trace(&mut self, t: Trace, dirty: bool) {
-        if let Some(v) = t.volts {
+        if t.len() > 0
+            && t.levels.is_empty()
+            && let Some(v) = t.volts
+        {
             self.cfg.volts = v;
         }
         self.chart.reset(t.len());
@@ -411,7 +414,7 @@ impl App {
                     }
                     self.tick = Instant::now();
                 }
-                t.append(&batch)?;
+                t.append_samples(batch)?;
                 self.dirty = true;
                 if self.chart.follow {
                     let initial = (t.hz as usize).max(120);
@@ -425,17 +428,16 @@ impl App {
                     self.chart.view = t.full();
                 }
             }
-            Event::Trigger { start, values } => {
+            Event::Trigger { start, samples } => {
                 let label = self.port.as_deref().context("缺少采集端口")?;
                 let mut t = Trace::new(
                     format!("{label} · 触发 {}", self.shots + 1),
                     100_000,
                     start as f64,
                 );
-                t.volts = Some(self.cfg.volts);
                 t.trigger = Some(self.cfg.pre_samples());
                 t.note = self.trace.note.clone();
-                t.append(&values)?;
+                t.append_samples(samples)?;
                 self.shots += 1;
                 self.set_trace(t, true);
                 self.waiting = false;
@@ -983,13 +985,14 @@ impl App {
                 let n = self.trace.len();
                 let t = &self.trace;
                 let r = self.chart.measured();
-                let s = t.stats(r.clone()).unwrap_or_default();
+                let s = t
+                    .measurements(r.clone(), self.cfg.volts)
+                    .unwrap_or_default();
                 let seconds = r.len() as f64 / t.hz as f64;
                 ui.horizontal(|ui| {
                     self.trace_title(ui);
                 });
                 ui.add_space(3.);
-                let ma = s.mah(t.hz);
                 self.measurements(ui, s);
                 if n == 0 {
                     ui.add_space(8.);
@@ -1094,7 +1097,11 @@ impl App {
                     },
                 );
                 let tip = if self.chart.selection.is_some() {
-                    format!("有效能量  {:.5} mWh", self.cfg.mwh(ma))
+                    if s.valid > 0 {
+                        format!("有效能量  {:.5} mWh", s.mwh(t.hz))
+                    } else {
+                        "有效能量  —".into()
+                    }
                 } else {
                     "滚轮缩放    /    Shift + 拖动选区    /    双击复位".into()
                 };
@@ -1246,7 +1253,7 @@ impl App {
                         ("更新", "点击标题旁的版本号，检查 GitHub 新版本。"),
                         ("外观", "点击右上角「深色」或「浅色」，自动记住选择。"),
                         ("连接", "选择端口后点击「连接设备」，输出默认关闭。"),
-                        ("供电", "确认开启后，拖动滑块可实时调压。"),
+                        ("供电", "开启后可实时调压，计算电压自动跟随。"),
                         ("采集", "采集时可以开关输出，停止采集会保留供电。"),
                         ("波形", "滚轮缩放，Shift 拖动选区，双击复位。"),
                         (
